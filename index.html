@@ -770,7 +770,7 @@ async function refreshBrands(keepSlug) {
   sel.replaceChildren(...Object.keys(groups).sort().map(g => el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
   if (S.brand) sel.value = S.brand.slug;
 }
-const BRAND_FIELDS = [['sender_name', 'Nama pengirim email (mis. Gigi)'], ['sign_off', 'Penutup email (mis. Best,\\nGigi)'], ['sender_domain', 'Domain email pengirim'],
+const BRAND_FIELDS = [['industry', 'Kategori industri (mis. Kosmetik, Wellness)'], ['market', 'Negara pasar (mis. Afrika Selatan)'], ['portfolio_alias', 'Nama samaran untuk portofolio'],['sender_name', 'Nama pengirim email (mis. Gigi)'], ['sign_off', 'Penutup email (mis. Best,\\nGigi)'], ['sender_domain', 'Domain email pengirim'],
   ['ideas_link', 'Link halaman ide konten'], ['ig_tag', 'Akun IG brand untuk di-tag'], ['affiliate_login', 'Link login affiliate'], ['gift_value', 'Nilai paket gifting (mis. R500–800)']];
 
 // ---------- clients & brands (owner) ----------
@@ -1096,21 +1096,42 @@ async function portfolio() {
       from: w?.length ? w.map(x => x.week_start).sort()[0] : null, to: w?.length ? w.map(x => x.week_start).sort().at(-1) : null, paid: await cnt('paid_deals') });
   }
   if (!out.length) return el('div', { class: 'card empty' }, 'Belum ada data.');
+  const cat = r => (r.b.settings?.industry || '').trim() || 'Belum dikategorikan';
+  const cats = [...new Set(out.map(cat))].sort();
+  const st = { cat: 'Semua', picked: new Set(out.map(r => r.b.id)), names: false };
   const pct = (x, y) => y ? Math.round(100 * x / y) + '%' : '—';
   const n = x => x.toLocaleString('id-ID');
-  const rows = out.map(r => [
+  const label = r => st.names ? r.b.name : (r.b.settings?.portfolio_alias || [r.b.settings?.industry ? 'Brand ' + r.b.settings.industry.toLowerCase() : 'Brand', r.b.settings?.market].filter(Boolean).join(', '));
+  const lines = r => [
     ['Creator dihubungi', n(r.reached)], ['Creator menerima produk', n(r.gifted)], ['Creator yang posting', `${n(r.posters)} (${pct(r.posters, r.gifted)} dari penerima)`],
     ['Story', `${n(r.stories)} (${pct(r.tagged, r.stories)} dengan tag brand)`], ['Feed post & reel', `${n(r.feed)} (${n(r.reels)} reel)`],
-    ['Konten di-repost brand', n(r.reposts)], ['Affiliate aktif', n(r.affiliates)], ['Kandidat paid partnership', n(r.paid)],
-    ['Revenue affiliate', 'menyusul setelah Sathi tersambung']]);
-  const text = out.map((r, i) => `${r.b.name}${r.from ? ` (${r.from} s/d ${r.to})` : ''}\n` + rows[i].map(([k, v]) => `- ${k}: ${v}`).join('\n')).join('\n\n');
-  return el('div', {},
-    el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, 'Portofolio performa'),
-      el('button', { onclick: () => navigator.clipboard.writeText(text) }, 'Copy ringkasan')),
-      el('p', { class: 'tiny muted' }, 'Hanya angka gabungan. Tidak ada nama, IG, email, atau link konten creator, jadi aman untuk calon klien. Cek dulu apakah nama brand boleh disebut.')),
-    ...out.map((r, i) => el('div', { class: 'card' }, el('h3', {}, `${r.b.client?.name ? r.b.client.name + ' · ' : ''}${r.b.name}`),
-      r.from ? el('p', { class: 'tiny muted' }, `Periode laporan mingguan: minggu ${r.from} s/d minggu ${r.to}`) : '',
-      el('dl', {}, ...rows[i].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))));
+    ['Konten di-repost brand', n(r.reposts)], ['Affiliate aktif', n(r.affiliates)]];
+  const wrap = el('div');
+  const draw = () => {
+    const shown = out.filter(r => st.cat === 'Semua' || cat(r) === st.cat);
+    const sel = shown.filter(r => st.picked.has(r.b.id));
+    const tot = sel.reduce((t, r) => { for (const k of ['reached', 'gifted', 'posters', 'stories', 'tagged', 'feed', 'reels', 'reposts', 'affiliates']) t[k] = (t[k] || 0) + r[k]; return t; }, {});
+    const text = [`Portofolio${st.cat !== 'Semua' ? ' ' + st.cat : ''}: ${sel.length} brand`, ...(sel.length > 1 ? [lines(tot).map(([k, v]) => `- ${k}: ${v}`).join('\n')] : []),
+      ...sel.map(r => `${label(r)}\n` + lines(r).map(([k, v]) => `- ${k}: ${v}`).join('\n'))].join('\n\n');
+    wrap.replaceChildren(
+      el('p', { class: 'pagesub' }, 'Pilih kategori dan brand untuk calon klien. Hanya angka gabungan: tanpa nama, IG, email, atau link creator.'),
+      el('div', { class: 'card' },
+        el('div', { class: 'seg', style: 'margin-bottom:12px' }, ...['Semua', ...cats].map(c => el('button', { class: st.cat === c ? 'on' : '', onclick: () => { st.cat = c; draw(); } }, c))),
+        el('div', { class: 'row', style: 'gap:14px' }, ...shown.map(r => { const cb = el('input', { type: 'checkbox' }); cb.checked = st.picked.has(r.b.id);
+          cb.onchange = () => { cb.checked ? st.picked.add(r.b.id) : st.picked.delete(r.b.id); draw(); };
+          return el('label', { class: 'row', style: 'gap:6px' }, cb, r.b.name, el('span', { class: 'muted tiny' }, cat(r))); })),
+        el('div', { class: 'row', style: 'justify-content:space-between;margin-top:14px' },
+          el('label', { class: 'row', style: 'gap:6px' }, (() => { const x = el('input', { type: 'checkbox' }); x.checked = st.names; x.onchange = () => { st.names = x.checked; draw(); }; return x; })(),
+            'Tampilkan nama asli brand', el('span', { class: 'muted tiny' }, '(matikan kalau klien melarang namanya disebut)')),
+          el('button', { class: 'primary', onclick: e => { navigator.clipboard.writeText(text); e.target.textContent = 'Tersalin'; } }, 'Salin ringkasan'))),
+      ...(sel.length > 1 ? [el('div', { class: 'card' }, el('h3', {}, `Total ${sel.length} brand${st.cat !== 'Semua' ? ' ' + st.cat : ''}`),
+        el('dl', {}, ...lines(tot).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))] : []),
+      ...(sel.length ? sel.map(r => el('div', { class: 'card' }, el('h3', {}, label(r)),
+        r.from ? el('p', { class: 'tiny muted' }, `Periode: minggu ${r.from} s/d minggu ${r.to}`) : '',
+        el('dl', {}, ...lines(r).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))) : [el('div', { class: 'card empty' }, 'Pilih minimal satu brand.')]));
+  };
+  draw();
+  return wrap;
 }
 
 // ---------- reply queue: Saral inbox + suggested drafts in one place ----------
@@ -1123,7 +1144,7 @@ async function inbox() {
   const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
   const draftOf = {}; for (const d of drafts || []) draftOf[d.creator_id] ||= d;
   const items = (rows || []).map(r => ({ r, c: byId[r.creator_id], d: draftOf[r.creator_id] }));
-  for (const d of drafts || []) if (!items.some(i => i.r.creator_id === d.creator_id)) items.push({ r: null, c: byId[d.creator_id], d });
+  for (const d of drafts || []) if (!items.some(i => (i.r?.creator_id ?? i.d?.creator_id) === d.creator_id)) items.push({ r: null, c: byId[d.creator_id], d });
   const needsReply = i => i.r && i.r.wrote_last && !i.r.handled_at;
   const groups = {
     reply: items.filter(i => needsReply(i) && !i.d),
