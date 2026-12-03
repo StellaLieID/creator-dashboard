@@ -174,7 +174,7 @@ db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT
 
 // ---------- tabs ----------
 function tabs() {
-  const t = [['pipeline', 'Pipeline'], ['review', 'Review draft'], ['content', 'Laporan konten'], ['paid', 'Paid deal'],
+  const t = [['pipeline', 'Pipeline'], ['inbox', 'Inbox'], ['review', 'Review draft'], ['content', 'Laporan konten'], ['paid', 'Paid deal'],
     ['products', 'Produk'], ['rules', 'Aturan program'], ['names', 'Nama perlu dicek']];
   if (S.me?.role === 'owner') t.push(['morning', 'Antrian Pagi'], ['portfolio', 'Portofolio']);
   return t;
@@ -215,6 +215,7 @@ function render() {
   if (S.tab === 'names') return v.replaceChildren(names());
   if (S.tab === 'review') return review().then(n => v.replaceChildren(n));
   if (S.tab === 'morning') return morning().then(n => v.replaceChildren(n));
+  if (S.tab === 'inbox') return inbox().then(n => v.replaceChildren(n));
   if (S.tab === 'content') return contentReport().then(n => v.replaceChildren(n));
   if (S.tab === 'paid') return paidDeals().then(n => v.replaceChildren(n));
   if (S.tab === 'products') return products().then(n => v.replaceChildren(n));
@@ -585,6 +586,59 @@ async function portfolio() {
     ...out.map((r, i) => el('div', { class: 'card' }, el('h3', {}, `${r.b.client?.name ? r.b.client.name + ' · ' : ''}${r.b.name}`),
       r.from ? el('p', { class: 'tiny muted' }, `Periode laporan mingguan: minggu ${r.from} s/d minggu ${r.to}`) : '',
       el('dl', {}, ...rows[i].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))));
+}
+
+// ---------- inbox (snapshot read from Saral by the engine; read-only) ----------
+async function inbox() {
+  const { data, error } = await db.from('inbox_threads').select('id, email, creator_id, wrote_last, her_latest, unread, threads, read_at, handled_at')
+    .eq('brand_id', S.brand.id).order('her_latest', { ascending: false });
+  if (error) return el('div', { class: 'msg err' }, 'Gagal memuat inbox: ' + error.message);
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada data inbox. Inbox dibaca dari Saral oleh engine.');
+  const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
+  let mode = 'waiting';
+  const wrap = el('div');
+  const fmt = t => t ? new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const lastRead = data.map(r => r.read_at).sort().at(-1);
+  const draw = () => {
+    const rows = data.filter(r => mode === 'all' || (r.wrote_last && !r.handled_at));
+    const waiting = data.filter(r => r.wrote_last && !r.handled_at).length;
+    wrap.replaceChildren(
+      el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' },
+        el('div', { class: 'row' },
+          el('button', { class: mode === 'waiting' ? 'primary' : '', onclick: () => { mode = 'waiting'; draw(); } }, `Menunggu balasan (${waiting})`),
+          el('button', { class: mode === 'all' ? 'primary' : '', onclick: () => { mode = 'all'; draw(); } }, `Semua (${data.length})`)),
+        el('span', { class: 'muted tiny' }, 'Terakhir dibaca dari Saral: ' + fmt(lastRead))),
+        el('p', { class: 'tiny muted' }, 'Dibaca otomatis dari Saral (hanya baca, tidak ada yang berubah di Saral). Balas di Saral, lalu klik "Sudah dibalas".')),
+      ...(rows.length ? rows.map(r => {
+        const c = byId[r.creator_id];
+        const msgs = (r.threads || []).flatMap(t => (t.messages || []).map(m => ({ ...m, subject: t.subject, thread_id: t.thread_id })))
+          .sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+        const last = [...msgs].reverse().find(m => !m.ours);
+        const lastThread = (r.threads || []).at(-1);
+        const conv = el('div', { hidden: '' }, ...msgs.map(m => el('div', { style: `margin:8px 0;padding:8px 10px;border-radius:8px;background:${m.ours ? '#f3f0ff' : '#fff7f9'}` },
+          el('div', { class: 'tiny muted' }, `${m.ours ? 'Kita' : 'Creator'} · ${fmt(m.date)} · ${m.subject || ''}`),
+          el('div', { style: 'white-space:pre-wrap' }, m.text || '(kosong)'))));
+        const done = el('button', { class: 'primary', onclick: async () => {
+          done.disabled = true;
+          const { error } = await db.from('inbox_threads').update({ handled_at: new Date().toISOString() }).eq('id', r.id);
+          if (error) { done.disabled = false; return alert('Gagal: ' + error.message); }
+          r.handled_at = new Date().toISOString(); log('inbox_handled', c?.code || r.email, {}); draw();
+        } }, 'Sudah dibalas');
+        return el('div', { class: 'card' },
+          el('div', { class: 'row', style: 'justify-content:space-between' },
+            el('b', {}, c ? `${c.code} · ${c.name || ''}` : r.email, c ? '' : el('span', { class: 'pill flag', style: 'margin-left:6px' }, 'belum ada di daftar creator')),
+            el('span', { class: 'muted tiny' }, `${lastThread?.stage || ''} · pesan creator ${fmt(r.her_latest)}${r.unread ? ' · belum dibuka' : ''}`)),
+          last ? el('p', { style: 'white-space:pre-wrap' }, (last.text || '').slice(0, 600)) : '',
+          el('div', { class: 'row' },
+            el('button', { onclick: e => { conv.hidden = !conv.hidden; e.target.textContent = conv.hidden ? 'Lihat percakapan' : 'Tutup percakapan'; } }, 'Lihat percakapan'),
+            lastThread ? a('https://app.getsaral.com/dashboard/inbox?threadId=' + encodeURIComponent(lastThread.thread_id), 'Buka di Saral') : '',
+            c ? el('button', { onclick: () => detail(c) }, 'Buka creator / buat email') : '',
+            r.wrote_last && !r.handled_at ? done : el('span', { class: 'pill' }, r.handled_at ? 'sudah dibalas' : 'kita yang terakhir')),
+          conv);
+      }) : [el('div', { class: 'card empty' }, 'Tidak ada creator yang menunggu balasan.')]));
+  };
+  draw();
+  return wrap;
 }
 
 async function log(action, target, detail) {
