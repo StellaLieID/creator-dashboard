@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creator Dashboard</title>
+<style>
+  :root { --bg:#faf8f6; --card:#fff; --ink:#1f1d1b; --mute:#77716b; --line:#e8e3de; --pink:#d6457c; --pinkbg:#fbe9f0; --green:#2f8a57; --amber:#b7791f; --red:#c53030; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  select, input, button, textarea { font:inherit; }
+  select, input, textarea { border:1px solid var(--line); border-radius:8px; padding:7px 10px; background:#fff; }
+  button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 12px; cursor:pointer; }
+  button.primary { background:var(--pink); border-color:var(--pink); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; }
+  nav button.on { background:var(--pinkbg); border-color:var(--pink); color:var(--pink); font-weight:600; }
+  .who { margin-left:auto; color:var(--mute); font-size:13px; display:flex; gap:8px; align-items:center; }
+  main { padding:16px; max-width:1200px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .stages { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; }
+  .stage { border:1px solid var(--line); border-radius:10px; padding:10px; cursor:pointer; background:#fff; }
+  .stage.on { border-color:var(--pink); background:var(--pinkbg); }
+  .stage b { display:block; font-size:22px; }
+  .stage span { color:var(--mute); font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--mute); font-weight:600; }
+  tr.click { cursor:pointer; } tr.click:hover { background:#fdf6f9; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; background:#f1eeeb; }
+  .pill.flag { background:#fff3e0; color:var(--amber); }
+  .muted { color:var(--mute); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } .hide-sm { display:none; } }
+  #login { max-width:380px; margin:12vh auto; text-align:center; }
+  #login input { width:100%; margin:10px 0; }
+  .msg { padding:10px; border-radius:8px; background:#eef7f1; color:var(--green); margin-top:10px; }
+  .msg.err { background:#fdecec; color:var(--red); }
+  .empty { color:var(--mute); text-align:center; padding:24px; }
+  dl { display:grid; grid-template-columns:130px 1fr; gap:4px 10px; margin:0; }
+  dt { color:var(--mute); }
+  textarea { width:100%; min-height:160px; }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h2>Creator Dashboard</h2>
+  <p class="muted">Masuk dengan email yang sudah diundang.</p>
+  <input id="email" type="email" placeholder="email@contoh.com" autocomplete="email">
+  <button class="primary" id="sendLink">Kirim link masuk</button>
+  <div id="loginMsg"></div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Creator Dashboard</h1>
+    <select id="brand" aria-label="Brand"></select>
+    <nav id="tabs"></nav>
+    <div class="who"><span id="me"></span><button id="logout">Keluar</button></div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://ttunznmictugyeuskgr.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_cqls0Yv3xWPAGnsqWwtn5A_Q3A241-o'; // public by design; data is protected by login + row level security
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const STAGES = [
+  ['outreached','Outreach'], ['in_conversation','In conversation'], ['accepted','Accepted'],
+  ['onboarded','Onboarded / ship'], ['delivered','Delivered'], ['followup_1','Follow-up 1'],
+  ['followup_2','Follow-up 2'], ['followup_3','Follow-up 3'], ['posted','Posted'],
+  ['affiliate_invited','Invited'], ['affiliate_active','Active affiliate'], ['dormant','Dormant'], ['declined','Declined'],
+];
+const label = s => (STAGES.find(x => x[0] === s) || [s, s || '—'])[1];
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'onclick') n.onclick = v; else if (k === 'class') n.className = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) n.append(k instanceof Node ? k : document.createTextNode(k ?? ''));
+  return n;
+};
+
+const S = { me: null, brands: [], brand: null, tab: 'pipeline', stage: null, q: '', creators: [] };
+
+// ---------- auth ----------
+$('sendLink').onclick = async () => {
+  const email = $('email').value.trim();
+  if (!email) return;
+  $('sendLink').disabled = true;
+  const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  $('sendLink').disabled = false;
+  $('loginMsg').replaceChildren(el('div', { class: 'msg' + (error ? ' err' : '') },
+    error ? 'Tidak bisa mengirim link. Pastikan email ini sudah diundang.' : 'Link masuk sudah dikirim. Cek email-mu (juga folder Spam).'));
+};
+$('logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
+
+async function boot() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { $('login').hidden = false; $('app').hidden = true; return; }
+  const { data: me } = await db.from('team_members').select('email, display_name, role').eq('user_id', session.user.id).maybeSingle();
+  if (!me) {
+    $('login').hidden = false;
+    $('loginMsg').replaceChildren(el('div', { class: 'msg err' }, 'Akun ini belum diberi akses. Hubungi Stella.'));
+    return;
+  }
+  S.me = me;
+  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings').eq('active', true).order('name');
+  S.brands = brands || [];
+  const saved = localStorageGet('brand');
+  S.brand = S.brands.find(b => b.slug === saved) || S.brands[0] || null;
+  $('login').hidden = true; $('app').hidden = false;
+  $('me').textContent = (me.display_name || me.email) + (me.role === 'owner' ? ' · owner' : '');
+  const sel = $('brand');
+  sel.replaceChildren(...S.brands.map(b => el('option', { value: b.slug }, b.name)));
+  if (S.brand) sel.value = S.brand.slug;
+  sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; load(); };
+  renderTabs();
+  load();
+}
+function localStorageGet(k) { try { return localStorage.getItem('cd:' + k); } catch { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem('cd:' + k, v); } catch {} }
+db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') boot(); });
+
+// ---------- tabs ----------
+function tabs() {
+  const t = [['pipeline', 'Pipeline'], ['review', 'Review draft'], ['names', 'Nama perlu dicek']];
+  if (S.me?.role === 'owner') t.push(['morning', 'Antrian Pagi']);
+  return t;
+}
+function renderTabs() {
+  $('tabs').replaceChildren(...tabs().map(([k, l]) =>
+    el('button', { class: S.tab === k ? 'on' : '', onclick: () => { S.tab = k; renderTabs(); render(); } }, l)));
+}
+
+async function load() {
+  if (!S.brand) { $('view').replaceChildren(el('div', { class: 'empty' }, 'Belum ada brand yang bisa kamu akses.')); return; }
+  $('view').replaceChildren(el('div', { class: 'empty' }, 'Memuat…'));
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('creators')
+      .select('id, code, name, first_name, instagram, email, status, order_status, delivered_at, products, saral_stage, sathi_status, last_contact, needs_name_fix, notes')
+      .eq('brand_id', S.brand.id).order('code').range(from, from + 999);
+    if (error) { $('view').replaceChildren(el('div', { class: 'msg err' }, 'Gagal memuat data: ' + error.message)); return; }
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  S.creators = all;
+  render();
+}
+
+function render() {
+  const v = $('view');
+  if (S.tab === 'pipeline') return v.replaceChildren(pipeline());
+  if (S.tab === 'names') return v.replaceChildren(names());
+  if (S.tab === 'review') return review().then(n => v.replaceChildren(n));
+  if (S.tab === 'morning') return morning().then(n => v.replaceChildren(n));
+}
+
+// ---------- pipeline ----------
+function pipeline() {
+  const counts = {};
+  for (const c of S.creators) counts[c.status] = (counts[c.status] || 0) + 1;
+  const known = new Set(STAGES.map(s => s[0]));
+  const extra = Object.keys(counts).filter(s => !known.has(s)).map(s => [s, s || '—']);
+  const stages = [...STAGES, ...extra].filter(([s]) => counts[s]);
+  const box = el('div', { class: 'card' },
+    el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:10px' },
+      el('b', {}, `${S.brand.name}: ${S.creators.length} creator`),
+      el('input', { id: 'q', placeholder: 'Cari nama, IG, email, ID…', value: S.q })),
+    el('div', { class: 'stages' },
+      el('div', { class: 'stage' + (S.stage ? '' : ' on'), onclick: () => { S.stage = null; render(); } }, el('b', {}, String(S.creators.length)), el('span', {}, 'Semua')),
+      ...stages.map(([s, l]) => el('div', { class: 'stage' + (S.stage === s ? ' on' : ''), onclick: () => { S.stage = s; render(); } },
+        el('b', {}, String(counts[s])), el('span', {}, l)))));
+  const list = el('div', { class: 'card' });
+  const draw = () => {
+    const q = S.q.toLowerCase();
+    const rows = S.creators.filter(c => (!S.stage || c.status === S.stage) &&
+      (!q || [c.code, c.name, c.instagram, c.email].some(x => (x || '').toLowerCase().includes(q))));
+    list.replaceChildren(rows.length ? el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'ID'), el('th', {}, 'Nama'), el('th', { class: 'hide-sm' }, 'IG'), el('th', {}, 'Status'), el('th', { class: 'hide-sm' }, 'Order'), el('th', { class: 'hide-sm' }, 'Kontak terakhir'))),
+      el('tbody', {}, ...rows.slice(0, 300).map(c => el('tr', { class: 'click', onclick: () => detail(c) },
+        el('td', {}, c.code), el('td', {}, c.name || '', c.needs_name_fix ? el('span', { class: 'pill flag', style: 'margin-left:6px' }, 'cek nama') : ''),
+        el('td', { class: 'hide-sm' }, c.instagram || ''), el('td', {}, el('span', { class: 'pill' }, label(c.status))),
+        el('td', { class: 'hide-sm' }, c.order_status || ''), el('td', { class: 'hide-sm' }, c.last_contact || ''))))) :
+      el('div', { class: 'empty' }, 'Tidak ada creator yang cocok.'));
+    if (rows.length > 300) list.append(el('p', { class: 'muted' }, `Menampilkan 300 dari ${rows.length}. Persempit dengan pencarian.`));
+  };
+  draw();
+  setTimeout(() => { const q = $('q'); if (q) q.oninput = () => { S.q = q.value; draw(); }; });
+  return el('div', {}, box, list);
+}
+
+// ---------- creator detail ----------
+async function detail(c) {
+  const [{ data: orders }, { data: lines }, { data: drafts }] = await Promise.all([
+    db.from('orders').select('products, status, tracking_link, delivery_date').eq('creator_id', c.id),
+    db.from('personalization').select('line, source, source_date').eq('creator_id', c.id).order('source_date', { ascending: false }),
+    db.from('drafts').select('created_at, status, subject, template_code, source').eq('creator_id', c.id).order('created_at', { ascending: false }).limit(10),
+  ]);
+  const safeLink = u => u && /^https:\/\//.test(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, 'Buka tracking') : (u || '—');
+  $('view').replaceChildren(
+    el('button', { onclick: () => render() }, '← Kembali'),
+    el('div', { class: 'grid2', style: 'margin-top:12px' },
+      el('div', { class: 'card' }, el('h3', {}, `${c.code} · ${c.name || ''}`),
+        el('dl', {},
+          el('dt', {}, 'Nama sapaan'), el('dd', {}, c.first_name || el('span', { class: 'pill flag' }, 'belum ada')),
+          el('dt', {}, 'Instagram'), el('dd', {}, c.instagram || '—'),
+          el('dt', {}, 'Email'), el('dd', {}, c.email || '—'),
+          el('dt', {}, 'Status'), el('dd', {}, label(c.status)),
+          el('dt', {}, 'Stage Saral'), el('dd', {}, c.saral_stage || '—'),
+          el('dt', {}, 'Sathi'), el('dd', {}, c.sathi_status || '—'),
+          el('dt', {}, 'Produk'), el('dd', {}, c.products || '—'),
+          el('dt', {}, 'Delivered'), el('dd', {}, c.delivered_at || '—'),
+          el('dt', {}, 'Kontak terakhir'), el('dd', {}, c.last_contact || '—'))),
+      el('div', {},
+        el('div', { class: 'card' }, el('h3', {}, 'Order'),
+          ...(orders?.length ? orders.map(o => el('p', {}, `${o.products || ''} · ${o.status || ''} · `, safeLink(o.tracking_link))) : [el('p', { class: 'muted' }, 'Belum ada order.')])),
+        el('div', { class: 'card' }, el('h3', {}, 'Kalimat personal'),
+          ...(lines?.length ? lines.map(l => el('p', {}, l.line, el('br'), el('span', { class: 'muted' }, `${l.source || ''} ${l.source_date || ''}`))) : [el('p', { class: 'muted' }, 'Belum ada.')])),
+        el('div', { class: 'card' }, el('h3', {}, 'Riwayat draft'),
+          ...(drafts?.length ? drafts.map(d => el('p', {}, `${d.created_at.slice(0, 10)} · ${d.subject || '(tanpa subjek)'} · `, el('span', { class: 'pill' }, d.status))) : [el('p', { class: 'muted' }, 'Belum ada draft.')])))));
+}
+
+// ---------- names to fix ----------
+function names() {
+  const rows = S.creators.filter(c => c.needs_name_fix || !c.first_name);
+  if (!rows.length) return el('div', { class: 'card empty' }, 'Semua nama sapaan sudah oke.');
+  return el('div', { class: 'card' },
+    el('p', { class: 'muted' }, 'Nama di data ini tidak bisa dipakai untuk sapaan email. Isi nama depan yang benar (cek dari IG atau tanda tangan email creator).'),
+    el('table', {}, el('tbody', {}, ...rows.map(c => {
+      const inp = el('input', { placeholder: 'Nama depan', value: c.first_name || '' });
+      const btn = el('button', { class: 'primary', onclick: async () => {
+        const v = inp.value.trim(); if (!v) return;
+        btn.disabled = true;
+        const { error } = await db.from('creators').update({ first_name: v, needs_name_fix: false }).eq('id', c.id);
+        if (!error) { c.first_name = v; c.needs_name_fix = false; await log('fix_name', c.code, { first_name: v }); render(); }
+        else { btn.disabled = false; alert('Gagal menyimpan: ' + error.message); }
+      } }, 'Simpan');
+      return el('tr', {}, el('td', {}, c.code), el('td', {}, c.name || '—', el('br'), el('span', { class: 'muted' }, c.instagram || '')), el('td', {}, inp), el('td', {}, btn));
+    }))));
+}
+
+// ---------- review queue ----------
+async function review() {
+  const { data } = await db.from('drafts').select('id, creator_id, subject, body, edited_body, status, source, template_code, flag_reason, inbound_excerpt, created_at')
+    .eq('brand_id', S.brand.id).in('status', ['review', 'approved']).order('created_at');
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada draft untuk direview. Draft akan muncul di sini setelah engine tersambung ke Saral.');
+  const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
+  return el('div', {}, ...data.map(d => {
+    const c = byId[d.creator_id] || {};
+    const ta = el('textarea', {}); ta.value = d.edited_body || d.body;
+    const set = async (status, extra = {}) => {
+      const patch = { status, edited_body: ta.value !== d.body ? ta.value : null, reviewed_at: new Date().toISOString(), ...extra };
+      const { error } = await db.from('drafts').update(patch).eq('id', d.id);
+      if (error) return alert('Gagal: ' + error.message);
+      await log('draft_' + status, c.code, {}); render();
+    };
+    return el('div', { class: 'card' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, `${c.code || ''} · ${c.name || ''}`),
+        el('span', { class: 'pill' }, d.template_code ? 'Template ' + d.template_code : (d.source === 'claude' ? 'Ditulis Claude' : d.source))),
+      d.inbound_excerpt ? el('p', { class: 'muted' }, 'Pesan creator: ', d.inbound_excerpt) : '',
+      d.flag_reason ? el('p', {}, el('span', { class: 'pill flag' }, d.flag_reason)) : '',
+      el('p', {}, el('b', {}, 'Subjek: '), d.subject || '—'), ta,
+      el('div', { class: 'row', style: 'margin-top:8px' },
+        el('button', { onclick: () => navigator.clipboard.writeText(ta.value) }, 'Copy'),
+        el('button', { class: 'primary', onclick: () => set('sent', { sent_at: new Date().toISOString() }) }, 'Sudah dikirim'),
+        el('button', { onclick: async () => {
+          const why = prompt('Kenapa perlu persetujuan Stella?'); if (!why) return;
+          await db.from('approvals').insert({ brand_id: S.brand.id, creator_id: d.creator_id, kind: 'promise', summary: why, payload: { draft_id: d.id }, requested_by: (await db.auth.getUser()).data.user.id });
+          set('needs_stella', { flag_reason: why });
+        } }, 'Minta Stella'),
+        el('button', { onclick: () => set('skipped') }, 'Lewati')));
+  }));
+}
+
+// ---------- morning queue (owner) ----------
+async function morning() {
+  const { data } = await db.from('approvals').select('id, brand_id, creator_id, kind, summary, created_at, status').eq('status', 'pending').order('created_at');
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Antrian Pagi kosong. Tidak ada yang perlu kamu putuskan.');
+  const brandName = Object.fromEntries(S.brands.map(b => [b.id, b.name]));
+  return el('div', {}, ...data.map(a => {
+    const note = el('input', { placeholder: 'Catatan (opsional)', style: 'flex:1' });
+    const decide = async status => {
+      const { error } = await db.from('approvals').update({ status, decision_note: note.value || null, decided_at: new Date().toISOString(), decided_by: (await db.auth.getUser()).data.user.id }).eq('id', a.id);
+      if (error) return alert('Gagal: ' + error.message);
+      render();
+    };
+    const old = (Date.now() - new Date(a.created_at)) > 2 * 864e5;
+    return el('div', { class: 'card', style: old ? 'border-color:var(--red)' : '' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, `${brandName[a.brand_id] || ''} · ${a.kind}`), el('span', { class: 'muted' }, a.created_at.slice(0, 16).replace('T', ' '))),
+      el('p', {}, a.summary),
+      el('div', { class: 'row' }, note, el('button', { class: 'primary', onclick: () => decide('approved') }, 'Setujui'), el('button', { onclick: () => decide('rejected') }, 'Tolak')));
+  }));
+}
+
+async function log(action, target, detail) {
+  const { data: { user } } = await db.auth.getUser();
+  await db.from('activity_log').insert({ brand_id: S.brand?.id, actor: user.id, action, target, detail });
+}
+
+boot();
+</script>
+</body>
+</html>
