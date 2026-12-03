@@ -181,7 +181,7 @@ async function boot() {
   sel.replaceChildren(...Object.keys(groups).sort().map(g =>
     el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
   if (S.brand) sel.value = S.brand.slug;
-  sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; load(); };
+  sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; renderTabs(); load(); };
   renderTabs();
   load();
 }
@@ -197,7 +197,8 @@ function tabs() {
     ['Laporan', [['content', 'Laporan konten'], ['paid', 'Paid deal'], ...(owner ? [['portfolio', 'Portofolio']] : [])]],
   ];
   if (owner) g.push(['Khusus Stella', [['morning', 'Antrian Pagi']]]);
-  if (owner && S.showSettings) g.push(['Pengaturan', [['rules', 'Aturan program'], ['products', 'Produk']]]);
+  if (owner && S.showSettings) g.push(['Pengaturan ' + (S.brand?.name || ''), [['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]],
+    ['Semua klien', [['clients', 'Klien & brand']]]);
   return g;
 }
 function renderTabs() {
@@ -206,7 +207,7 @@ function renderTabs() {
     el('div', { class: 'navlabel' }, title),
     ...items.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => { S.tab = k; $('side').classList.remove('open'); renderTabs(); render(); } }, l)))),
     ...(S.me?.role === 'owner' ? [el('button', { class: 'tiny', style: 'border:0;background:none;color:var(--mute);text-align:left;padding:4px 10px',
-      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products'].includes(S.tab)) { S.tab = 'inbox'; render(); } renderTabs(); } },
+      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates', 'clients'].includes(S.tab)) { S.tab = 'inbox'; render(); } renderTabs(); } },
       S.showSettings ? 'Sembunyikan pengaturan' : 'Tampilkan pengaturan')] : []));
   $('topTitle').textContent = label[S.tab] || '';
 }
@@ -248,6 +249,8 @@ function render() {
   if (S.tab === 'paid') return paidDeals().then(n => v.replaceChildren(n));
   if (S.tab === 'products') return products().then(n => v.replaceChildren(n));
   if (S.tab === 'rules') return rules().then(n => v.replaceChildren(n));
+  if (S.tab === 'templates') return templatesPage().then(n => v.replaceChildren(n));
+  if (S.tab === 'clients') return clientsPage().then(n => v.replaceChildren(n));
   if (S.tab === 'portfolio') return portfolio().then(n => v.replaceChildren(n));
 }
 
@@ -452,49 +455,211 @@ async function paidDeals() {
   return wrap;
 }
 
-// ---------- products ----------
+// ---------- settings helpers (owner) ----------
+const slugify = t => (t || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40);
+const field = (label, input) => el('label', {}, label, input);
+async function refreshBrands(keepSlug) {
+  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, client:clients(name)').eq('active', true).order('name');
+  S.brands = brands || [];
+  S.brand = S.brands.find(b => b.slug === (keepSlug || S.brand?.slug)) || S.brands[0] || null;
+  const sel = $('brand'); const groups = {};
+  for (const b of S.brands) (groups[b.client?.name || 'Lainnya'] ||= []).push(b);
+  sel.replaceChildren(...Object.keys(groups).sort().map(g => el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
+  if (S.brand) sel.value = S.brand.slug;
+}
+const BRAND_FIELDS = [['sender_name', 'Nama pengirim email (mis. Gigi)'], ['sign_off', 'Penutup email (mis. Best,\\nGigi)'], ['sender_domain', 'Domain email pengirim'],
+  ['ideas_link', 'Link halaman ide konten'], ['ig_tag', 'Akun IG brand untuk di-tag'], ['affiliate_login', 'Link login affiliate'], ['gift_value', 'Nilai paket gifting (mis. R500–800)']];
+
+// ---------- clients & brands (owner) ----------
+async function clientsPage() {
+  const [{ data: clients }, { data: brands }] = await Promise.all([
+    db.from('clients').select('id, slug, name, tools, active').order('name'),
+    db.from('brands').select('id, slug, name, currency, settings, active, client_id, target_usd_monthly').order('name')]);
+  const wrap = el('div');
+  const TOOLS_IN = [['saral', 'Saral'], ['gmail', 'Gmail'], ['lain', 'Lainnya / manual']];
+  const TOOLS_AFF = [['sathi', 'Sathi'], ['shopify', 'Shopify'], ['none', 'Tidak ada'], ['lain', 'Lainnya']];
+  const sel = (opts, v) => { const x = el('select', {}, ...opts.map(([k, l]) => el('option', { value: k }, l))); x.value = v || opts[0][0]; return x; };
+  const brandForm = (b, clientId) => {
+    const name = el('input', { value: b?.name || '', placeholder: 'Nama brand' });
+    const cur = el('input', { value: b?.currency || 'USD', placeholder: 'USD / ZAR / IDR' });
+    const target = el('input', { type: 'number', value: b?.target_usd_monthly ?? '', placeholder: 'mis. 5000' });
+    const inputs = Object.fromEntries(BRAND_FIELDS.map(([k]) => [k, el('input', { value: (b?.settings || {})[k] || '' })]));
+    const msg = el('span', { class: 'tiny muted' });
+    const save = el('button', { class: 'primary', onclick: async () => {
+      if (!name.value.trim()) return msg.textContent = 'Nama brand wajib diisi.';
+      const settings = { ...(b?.settings || {}) };
+      for (const [k] of BRAND_FIELDS) { const v = inputs[k].value.trim(); if (v) settings[k] = v.replace(/\\n/g, '\n'); else delete settings[k]; }
+      const row = { name: name.value.trim(), currency: cur.value.trim().toUpperCase() || 'USD', settings, target_usd_monthly: target.value ? Number(target.value) : null };
+      save.disabled = true;
+      const { error } = b ? await db.from('brands').update(row).eq('id', b.id)
+        : await db.from('brands').insert({ ...row, slug: slugify(row.name), client_id: clientId });
+      save.disabled = false;
+      if (error) return msg.textContent = 'Gagal: ' + error.message;
+      log(b ? 'edit_brand' : 'add_brand', row.name, {}); await refreshBrands(); render();
+    } }, b ? 'Simpan brand' : 'Tambah brand');
+    return el('div', {}, el('div', { class: 'fields' }, field('Nama brand', name), field('Mata uang', cur), field('Target revenue affiliate / bulan (USD)', target),
+      ...BRAND_FIELDS.map(([k, l]) => field(l, inputs[k]))), el('div', { class: 'row' }, save, msg));
+  };
+  for (const c of clients || []) {
+    const bs = (brands || []).filter(b => b.client_id === c.id);
+    const addBox = el('div', { hidden: '' }, brandForm(null, c.id));
+    wrap.append(el('div', { class: 'card' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, c.name),
+        el('span', { class: 'muted tiny' }, `Inbox: ${(c.tools || {}).inbox || '—'} · Affiliate: ${(c.tools || {}).affiliate || '—'}`)),
+      ...bs.map(b => { const box = el('div', { hidden: '' }, brandForm(b)); return el('div', { style: 'border-top:1px solid var(--line);padding:8px 0' },
+        el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', {}, b.name, b.active ? '' : ' (nonaktif)'),
+          el('span', { class: 'row' }, el('span', { class: 'muted tiny' }, b.currency + (b.target_usd_monthly ? ` · target $${b.target_usd_monthly}/bln` : '')),
+            el('button', { onclick: () => box.hidden = !box.hidden }, 'Ubah'))), box); }),
+      el('div', { style: 'margin-top:8px' }, el('button', { onclick: () => addBox.hidden = !addBox.hidden }, '+ Tambah brand untuk ' + c.name), addBox)));
+  }
+  const cname = el('input', { placeholder: 'Nama klien (mis. agency atau brand langsung)' });
+  const inbox = sel(TOOLS_IN), aff = sel(TOOLS_AFF);
+  const cmsg = el('span', { class: 'tiny muted' });
+  const cadd = el('button', { class: 'primary', onclick: async () => {
+    if (!cname.value.trim()) return cmsg.textContent = 'Nama klien wajib diisi.';
+    cadd.disabled = true;
+    const { error } = await db.from('clients').insert({ name: cname.value.trim(), slug: slugify(cname.value), tools: { inbox: inbox.value, affiliate: aff.value } });
+    cadd.disabled = false;
+    if (error) return cmsg.textContent = 'Gagal: ' + error.message;
+    log('add_client', cname.value.trim(), {}); render();
+  } }, 'Tambah klien');
+  return el('div', {},
+    el('div', { class: 'card' }, el('h3', {}, 'Klien & brand'),
+      el('p', { class: 'tiny muted' }, 'Klien = yang membayar kamu (mis. Saral). Brand = merek yang kamu pegang untuk klien itu (mis. Gloot). Login tiap tool disimpan terpisah per klien.')),
+    wrap,
+    el('div', { class: 'card' }, el('h3', {}, 'Tambah klien baru'),
+      el('div', { class: 'fields' }, field('Nama klien', cname), field('Inbox email lewat', inbox), field('Sistem affiliate', aff)), el('div', { class: 'row' }, cadd, cmsg)));
+}
+
+// ---------- products (per brand; owner edits) ----------
 async function products() {
-  const { data } = await db.from('products').select('name, url, price, niches, hero, active').eq('brand_id', S.brand.id).order('hero', { ascending: false }).order('name');
-  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada daftar produk untuk brand ini.');
+  const owner = S.me?.role === 'owner';
+  const { data } = await db.from('products').select('id, name, url, price, niches, hero, active').eq('brand_id', S.brand.id).order('hero', { ascending: false }).order('name');
+  const rows = data || [];
   const cur = S.brand.currency === 'ZAR' ? 'R' : (S.brand.currency || '') + ' ';
   const q = el('input', { placeholder: 'Cari produk atau niche…' });
   const body = el('tbody');
+  const upd = async (p, patch) => { const { error } = await db.from('products').update(patch).eq('id', p.id); if (error) return alert('Gagal: ' + error.message); Object.assign(p, patch); draw(); };
   const draw = () => {
     const t = q.value.toLowerCase();
-    body.replaceChildren(...data.filter(p => !t || (p.name + ' ' + (p.niches || []).join(' ')).toLowerCase().includes(t)).map(p =>
-      el('tr', {}, el('td', {}, a(p.url, p.name), p.hero ? el('span', { class: 'pill', style: 'margin-left:6px' }, 'hero') : ''),
-        el('td', { class: 'tiny' }, (p.niches || []).join(', ')), el('td', { class: 'num' }, p.price != null ? cur + p.price : '—'))));
+    body.replaceChildren(...rows.filter(p => !t || (p.name + ' ' + (p.niches || []).join(' ')).toLowerCase().includes(t)).map(p =>
+      el('tr', { style: p.active ? '' : 'opacity:.5' }, el('td', {}, a(p.url, p.name), p.hero ? el('span', { class: 'pill', style: 'margin-left:6px' }, 'hero') : ''),
+        el('td', { class: 'tiny' }, (p.niches || []).join(', ')), el('td', { class: 'num' }, p.price != null ? cur + p.price : '—'),
+        owner ? el('td', {}, el('button', { class: 'tiny', onclick: () => upd(p, { hero: !p.hero }) }, p.hero ? 'Bukan hero' : 'Jadikan hero'), ' ',
+          el('button', { class: 'tiny', onclick: () => upd(p, { active: !p.active }) }, p.active ? 'Nonaktifkan' : 'Aktifkan')) : '')));
   };
   q.oninput = draw; draw();
-  return el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, `Produk ${S.brand.name} (${data.length})`), q),
-    el('p', { class: 'tiny muted' }, 'Paket gifting: total nilai sekitar R500–800. "Hero" = produk utama yang ditawarkan duluan.'),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Produk'), el('th', {}, 'Niche'), el('th', { class: 'num' }, 'Harga'))), body));
+  const box = el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, `Produk ${S.brand.name} (${rows.length})`), q),
+    S.brand.settings?.gift_value ? el('p', { class: 'tiny muted' }, `Nilai paket gifting: ${S.brand.settings.gift_value}. "Hero" = produk utama yang ditawarkan duluan.`) : '',
+    rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Produk'), el('th', {}, 'Niche'), el('th', { class: 'num' }, 'Harga'), owner ? el('th', {}, '') : '')), body)
+      : el('p', { class: 'muted' }, 'Belum ada produk untuk ' + S.brand.name + '.'));
+  if (!owner) return box;
+  const n = el('input', { placeholder: 'Nama produk' }), u = el('input', { placeholder: 'https://…' }), pr = el('input', { type: 'number', placeholder: 'Harga' });
+  const ni = el('input', { placeholder: 'Niche, pisah koma' }), he = el('input', { type: 'checkbox' }); const msg = el('span', { class: 'tiny muted' });
+  const add = el('button', { class: 'primary', onclick: async () => {
+    if (!n.value.trim()) return msg.textContent = 'Nama produk wajib diisi.';
+    add.disabled = true;
+    const { error } = await db.from('products').insert({ brand_id: S.brand.id, name: n.value.trim(), url: u.value.trim() || null, price: pr.value ? Number(pr.value) : null,
+      niches: ni.value.split(',').map(x => x.trim()).filter(Boolean), hero: he.checked });
+    add.disabled = false;
+    if (error) return msg.textContent = 'Gagal: ' + error.message;
+    log('add_product', n.value.trim(), {}); render();
+  } }, 'Tambah produk');
+  return el('div', {}, box, el('div', { class: 'card' }, el('h3', {}, 'Tambah produk ' + S.brand.name),
+    el('div', { class: 'fields' }, field('Nama', n), field('Link', u), field('Harga', pr), field('Niche', ni), field('Produk hero?', he)), el('div', { class: 'row' }, add, msg)));
 }
 
-// ---------- program rules ----------
+// ---------- email templates (per brand; owner edits) ----------
+async function templatesPage() {
+  const { data } = await db.from('templates').select('id, code, label, subject, body, active').eq('brand_id', S.brand.id).order('code');
+  const rows = data || [];
+  const wrap = el('div');
+  wrap.append(el('div', { class: 'card' }, el('h3', {}, `Template email ${S.brand.name} (${rows.length})`),
+    el('p', { class: 'tiny muted' }, 'Isian otomatis: {{name}} nama depan, {{products}}, {{first_product}}, {{personal_line}}, {{ideas_link}}, {{sales}}, {{commission}}. Dipakai tanpa kuota Claude.')));
+  for (const t of rows) {
+    const label = el('input', { value: t.label, style: 'width:100%' }), subj = el('input', { value: t.subject || '', style: 'width:100%' }), body = el('textarea', {}); body.value = t.body;
+    const msg = el('span', { class: 'tiny muted' });
+    const box = el('div', { hidden: '' }, field('Nama template', label), field('Subjek', subj), body,
+      el('div', { class: 'row', style: 'margin-top:6px' }, el('button', { class: 'primary', onclick: async () => {
+        const { error } = await db.from('templates').update({ label: label.value, subject: subj.value || null, body: body.value, updated_at: new Date().toISOString() }).eq('id', t.id);
+        msg.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.'; if (!error) log('edit_template', t.code, {});
+      } }, 'Simpan'), el('button', { onclick: async () => { await db.from('templates').update({ active: !t.active }).eq('id', t.id); render(); } }, t.active ? 'Nonaktifkan' : 'Aktifkan'), msg));
+    wrap.append(el('div', { class: 'card', style: t.active ? '' : 'opacity:.6' }, el('div', { class: 'row', style: 'justify-content:space-between' },
+      el('b', {}, `${t.code} · ${t.label}`), el('button', { onclick: () => box.hidden = !box.hidden }, 'Ubah')), box));
+  }
+  const others = S.brands.filter(b => b.id !== S.brand.id);
+  const from = el('select', {}, ...others.map(b => el('option', { value: b.id }, b.name)));
+  const cmsg = el('span', { class: 'tiny muted' });
+  const copy = el('button', { onclick: async () => {
+    const { data: src } = await db.from('templates').select('code, label, subject, body').eq('brand_id', from.value);
+    const have = new Set(rows.map(r => r.code)); const add = (src || []).filter(r => !have.has(r.code)).map(r => ({ ...r, brand_id: S.brand.id }));
+    if (!add.length) return cmsg.textContent = 'Tidak ada template baru untuk disalin.';
+    const { error } = await db.from('templates').insert(add);
+    if (error) return cmsg.textContent = 'Gagal: ' + error.message;
+    log('copy_templates', S.brand.slug, { n: add.length }); render();
+  } }, 'Salin');
+  const code = el('input', { placeholder: 'Kode, mis. T9' }), lab = el('input', { placeholder: 'Nama template' }); const amsg = el('span', { class: 'tiny muted' });
+  const add = el('button', { class: 'primary', onclick: async () => {
+    if (!code.value.trim() || !lab.value.trim()) return amsg.textContent = 'Kode dan nama wajib diisi.';
+    const { error } = await db.from('templates').insert({ brand_id: S.brand.id, code: code.value.trim(), label: lab.value.trim(), body: 'Hi {{name}},\n\n\n\n' + (S.brand.settings?.sign_off || 'Best,') });
+    if (error) return amsg.textContent = 'Gagal: ' + error.message; render();
+  } }, 'Tambah template');
+  wrap.append(el('div', { class: 'card' }, el('h3', {}, 'Tambah template'),
+    others.length ? el('div', { class: 'row', style: 'margin-bottom:10px' }, el('span', {}, 'Salin semua template dari'), from, copy, cmsg,
+      el('span', { class: 'tiny muted' }, '(lalu sesuaikan isinya untuk ' + S.brand.name + ')')) : '',
+    el('div', { class: 'row' }, code, lab, add, amsg)));
+  return wrap;
+}
+
+// ---------- program rules (per brand; owner edits) ----------
+const RULES_STARTER = `# Aturan program {brand}
+
+## Produk yang dikirim
+-
+
+## Komisi affiliate
+-
+
+## Diskon untuk follower
+-
+
+## Jadwal & pengiriman
+-
+
+## Yang TIDAK BOLEH dijanjikan
+-
+
+## Harus ditanyakan ke Stella dulu
+-
+
+## Pengirim & penutup email
+- `;
 async function rules() {
   const { data } = await db.from('program_rules').select('content_md, updated_at').eq('brand_id', S.brand.id).maybeSingle();
   const owner = S.me?.role === 'owner';
   const box = el('div', { class: 'card' }, el('h3', {}, `Aturan program ${S.brand.name}`),
-    el('p', { class: 'tiny muted' }, 'Sumber satu-satunya untuk apa yang boleh dijanjikan ke creator.' + (owner ? ' Hanya kamu (owner) yang bisa mengubah.' : ' Hanya Stella yang bisa mengubah.')));
-  if (!data) { box.append(el('p', { class: 'muted' }, 'Belum ada aturan untuk brand ini.')); return box; }
+    el('p', { class: 'tiny muted' }, 'Sumber satu-satunya untuk apa yang boleh dijanjikan ke creator ' + S.brand.name + '.' + (owner ? ' Hanya kamu (owner) yang bisa mengubah.' : '')));
+  const editor = (text, isNew) => {
+    const ta = el('textarea', { style: 'min-height:420px' }); ta.value = text;
+    const save = el('button', { class: 'primary', onclick: async () => {
+      save.disabled = true;
+      const { data: { user } } = await db.auth.getUser();
+      const row = { brand_id: S.brand.id, content_md: ta.value, updated_at: new Date().toISOString(), updated_by: user.id };
+      const { error } = isNew ? await db.from('program_rules').insert(row) : await db.from('program_rules').update(row).eq('brand_id', S.brand.id);
+      save.disabled = false;
+      if (error) return alert('Gagal: ' + error.message);
+      log('edit_rules', S.brand.slug, {}); render();
+    } }, 'Simpan aturan');
+    return el('div', {}, ta, el('div', { class: 'row', style: 'margin-top:8px' }, save, el('button', { onclick: () => render() }, 'Batal')));
+  };
+  if (!data) {
+    box.append(el('p', { class: 'muted' }, 'Belum ada aturan untuk ' + S.brand.name + '.'));
+    if (owner) { const start = el('button', { class: 'primary', onclick: () => start.replaceWith(editor(RULES_STARTER.replace('{brand}', S.brand.name), true)) }, 'Buat aturan ' + S.brand.name); box.append(start); }
+    return box;
+  }
   const view = el('pre', { class: 'rules' }, data.content_md);
   box.append(el('p', { class: 'tiny muted' }, 'Terakhir diubah: ' + new Date(data.updated_at).toLocaleString('id-ID')), view);
-  if (owner) {
-    const edit = el('button', { onclick: () => {
-      const ta = el('textarea', { style: 'min-height:420px' }); ta.value = data.content_md;
-      const save = el('button', { class: 'primary', onclick: async () => {
-        save.disabled = true;
-        const { data: { user } } = await db.auth.getUser();
-        const { error } = await db.from('program_rules').update({ content_md: ta.value, updated_at: new Date().toISOString(), updated_by: user.id }).eq('brand_id', S.brand.id);
-        save.disabled = false;
-        if (error) return alert('Gagal: ' + error.message);
-        log('edit_rules', S.brand.slug, {}); render();
-      } }, 'Simpan aturan');
-      view.replaceWith(ta); edit.replaceWith(el('div', { class: 'row', style: 'margin-top:8px' }, save, el('button', { onclick: () => render() }, 'Batal')));
-    } }, 'Ubah aturan');
-    box.append(el('div', { style: 'margin-top:8px' }, edit));
-  }
+  if (owner) { const edit = el('button', { onclick: () => { view.replaceWith(editor(data.content_md, false)); edit.remove(); } }, 'Ubah aturan'); box.append(el('div', { style: 'margin-top:8px' }, edit)); }
   return box;
 }
 
