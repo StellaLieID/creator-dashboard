@@ -227,7 +227,7 @@ async function boot() {
     return;
   }
   S.me = me;
-  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, client:clients(name)').eq('active', true).order('name');
+  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, target_usd_monthly, client:clients(name)').eq('active', true).order('name');
   S.brands = brands || [];
   const saved = localStorageGet('brand');
   S.brand = S.brands.find(b => b.slug === saved) || S.brands[0] || null;
@@ -269,7 +269,7 @@ const icon = k => { const t = document.createElement('template'); t.innerHTML = 
 function tabs() {
   const owner = S.me?.role === 'owner';
   const g = [
-    ['', [['today', 'Hari ini'], ['inbox', 'Antrian balasan'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
+    ['', [['today', owner ? 'Overview' : 'Tugas hari ini'], ['inbox', 'Antrian balasan'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
     ['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]],
   ];
   if (owner) g.push(['Keputusan Stella', [['morning', 'Persetujuan']]]);
@@ -289,7 +289,7 @@ function renderTabs() {
       onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
       icon('gear'), S.showSettings ? 'Tutup pengaturan' : 'Pengaturan'))] : []));
   renderWs();
-  const tb = [['today', 'Hari ini'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']];
+  const tb = [['today', S.me?.role === 'owner' ? 'Overview' : 'Tugas'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']];
   $('tabbar').replaceChildren(...tb.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))),
     el('button', { class: tb.some(([k]) => k === S.tab) ? '' : 'on', onclick: () => $('side').classList.toggle('open') }, icon('more'), 'Lainnya'));
 }
@@ -335,7 +335,20 @@ async function loadCounts() {
     n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)),
     n(head('drafts').eq('brand_id', S.brand.id).eq('status', 'review')),
     S.me?.role === 'owner' ? n(head('approvals').eq('status', 'pending')) : 0]);
-  S.counts = { inbox: inbox + review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
+  S.counts = { inbox: inbox + review, waiting: inbox, ready: review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
+  if (S.me?.role === 'owner') {
+    const dayAgo = new Date(Date.now() - 864e5).toISOString();
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    const [late, lastRead, appr, acts] = await Promise.all([
+      n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null).lt('her_latest', dayAgo)),
+      db.from('inbox_threads').select('read_at').eq('brand_id', S.brand.id).order('read_at', { ascending: false }).limit(1),
+      db.from('approvals').select('id, summary, created_at').eq('brand_id', S.brand.id).eq('status', 'pending').order('created_at').limit(3),
+      db.from('activity_log').select('action, at, actor').eq('brand_id', S.brand.id).gte('at', midnight.toISOString()).order('at', { ascending: false }).limit(200)]);
+    const { data: { user } } = await db.auth.getUser();
+    const team = (acts.data || []).filter(x => x.actor !== user.id);
+    Object.assign(S.counts, { late, lastRead: lastRead.data?.[0]?.read_at, approvals: appr.data || [],
+      teamToday: team.length, sentToday: team.filter(x => ['draft_sent', 'inbox_handled'].includes(x.action)).length, teamLast: team[0]?.at });
+  }
   renderTabs();
   if (S.tab === 'today') $('view').replaceChildren(today());
 }
@@ -343,25 +356,52 @@ async function loadCounts() {
 // ---------- today (home) ----------
 function today() {
   const c = S.counts || {};
-  const hour = new Date().getHours();
-  const hi = hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 19 ? 'Selamat sore' : 'Selamat malam';
-  const first = (S.me?.display_name || S.me?.email || '').split(/[ @]/)[0];
-  const row = (k, num, text, sub) => el('button', { class: 'li', onclick: () => go(k) },
-    el('span', { class: 'big', style: num ? '' : 'color:var(--mute2)' }, String(num)), el('span', { class: 'txt' }, text, el('small', {}, sub)), el('span', { class: 'chev' }, '›'));
   const owner = S.me?.role === 'owner';
-  const total = (c.inbox || 0) + (c.names || 0) + (owner ? c.morning || 0 : 0);
+  const fmt = t => t ? new Date(t).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'belum pernah';
+  const row = (k, num, text, sub, tone) => el('button', { class: 'li', onclick: () => k && go(k) },
+    el('span', { class: 'big', style: tone === 'bad' && num ? 'color:var(--red)' : num ? '' : 'color:var(--mute2)' }, String(num)),
+    el('span', { class: 'txt' }, text, el('small', {}, sub)), k ? el('span', { class: 'chev' }, '›') : '');
+  const date = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+  if (!owner) {
+    const total = (c.inbox || 0) + (c.names || 0);
+    return el('div', {},
+      el('h1', { class: 'pagetitle' }, 'Tugas hari ini'),
+      el('p', { class: 'pagesub' }, `${S.brand.name}, ${date}. ${total ? `Ada ${total} tugas.` : 'Semua tugas beres.'}`),
+      el('div', { class: 'list' },
+        row('inbox', c.waiting || 0, 'Creator menunggu balasan', 'Minta draft atau tulis dari template, lalu kirim dari Saral'),
+        row('inbox', c.ready || 0, 'Draft siap dicek', 'Cek, salin, kirim dari Saral, lalu klik Sudah dikirim'),
+        row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Isi nama depan yang benar sekali saja')),
+      el('div', { class: 'sechead' }, 'Data ' + S.brand.name),
+      el('div', { class: 'list' },
+        row('pipeline', S.creators.length, 'Creator', 'Cari creator, lihat konten dan ordernya'),
+        row('content', '', 'Konten mingguan', 'Story, post, dan repost per minggu')));
+  }
+  const stale = !c.lastRead || (Date.now() - new Date(c.lastRead)) > 6 * 3600e3;
+  const ap = c.approvals || [];
   return el('div', {},
-    el('h1', { class: 'pagetitle' }, `${hi}${first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : ''}`),
-    el('p', { class: 'pagesub' }, total ? `${S.brand.name}: ada ${total} hal yang perlu dikerjakan.` : `${S.brand.name}: semua beres untuk saat ini.`),
-    el('div', { class: 'sechead' }, 'Perlu dikerjakan'),
+    el('h1', { class: 'pagetitle' }, 'Overview'),
+    el('p', { class: 'pagesub' }, `${S.brand.name}, ${date}.`),
+    el('div', { class: 'sechead' }, 'Perlu kamu putuskan'),
+    el('div', { class: 'list' }, ...(ap.length ? ap.map(x => el('button', { class: 'li', onclick: () => go('morning') },
+      el('span', { class: 'txt' }, x.summary, el('small', {}, 'Diajukan ' + fmt(x.created_at))), el('span', { class: 'chev' }, '›')))
+      : [el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt muted' }, 'Tidak ada keputusan yang menunggu.'))]),
+      ...((c.morning || 0) > ap.length ? [row('morning', c.morning, 'Lihat semua keputusan', 'Termasuk brand lain')] : [])),
+    el('div', { class: 'sechead' }, 'Kerja admin'),
     el('div', { class: 'list' },
-      row('inbox', c.inbox || 0, 'Antrian balasan', 'Creator yang menunggu balasan dan draft yang siap dicek'),
-      row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Supaya email tidak menyapa "Hi The"'),
-      ...(owner ? [row('morning', c.morning || 0, 'Menunggu keputusanmu', 'Janji di luar aturan, paid deal, komplain')] : [])),
-    el('div', { class: 'sechead' }, 'Creator ' + S.brand.name),
+      row('inbox', c.late || 0, 'Terlambat dibalas', 'Creator menunggu lebih dari 24 jam', 'bad'),
+      row('inbox', c.waiting || 0, 'Masih di antrian balasan', `${c.ready || 0} draft siap dicek`),
+      row(null, c.sentToday || 0, 'Balasan terkirim hari ini', c.teamToday ? `${c.teamToday} aksi admin hari ini, terakhir ${fmt(c.teamLast)}` : 'Belum ada aktivitas admin hari ini'),
+      row('names', c.names || 0, 'Nama sapaan belum dicek', 'Bisa dikerjakan admin kapan saja')),
+    el('div', { class: 'sechead' }, 'Sistem'),
     el('div', { class: 'list' },
-      row('pipeline', S.creators.length, 'Semua creator', 'Lihat per stage, cari nama atau IG'),
-      row('content', '', 'Konten mingguan', 'Story, post, dan repost per minggu')));
+      el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Inbox Saral terakhir dibaca',
+        el('small', { style: stale ? 'color:var(--red)' : '' }, fmt(c.lastRead) + (stale ? '. Lebih dari 6 jam: nyalakan runner di laptop, lalu jalankan Baca inbox Saral.' : ''))))),
+    el('div', { class: 'sechead' }, 'Target ' + S.brand.name),
+    el('div', { class: 'list' }, el('div', { class: 'li', style: 'cursor:default;display:block' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('span', {}, 'Revenue affiliate bulan ini'),
+        el('span', { class: 'muted tiny' }, S.brand.target_usd_monthly ? `Target $${Number(S.brand.target_usd_monthly).toLocaleString('en-US')}` : 'Target belum diisi')),
+      el('div', { class: 'bar', style: 'margin:10px 0 6px' }, el('i', { style: 'width:0' })),
+      el('small', { class: 'muted' }, 'Angka revenue muncul setelah pembaca Sathi tersambung.'))));
 }
 
 async function load() {
@@ -615,7 +655,7 @@ async function paidDeals() {
 const slugify = t => (t || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40);
 const field = (label, input) => el('label', {}, label, input);
 async function refreshBrands(keepSlug) {
-  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, client:clients(name)').eq('active', true).order('name');
+  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, target_usd_monthly, client:clients(name)').eq('active', true).order('name');
   S.brands = brands || [];
   S.brand = S.brands.find(b => b.slug === (keepSlug || S.brand?.slug)) || S.brands[0] || null;
   const sel = $('brand'); const groups = {};
