@@ -98,7 +98,7 @@ $('sendLink').onclick = async () => {
   const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
   $('sendLink').disabled = false;
   $('loginMsg').replaceChildren(el('div', { class: 'msg' + (error ? ' err' : '') },
-    error ? 'Tidak bisa mengirim link. Pastikan email ini sudah diundang.' : 'Link masuk sudah dikirim. Cek email-mu (juga folder Spam).'));
+    error ? 'Tidak bisa mengirim link: ' + (error.message || error.code || 'error') : 'Link masuk sudah dikirim. Cek email-mu (juga folder Spam).'));
 };
 $('logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
 
