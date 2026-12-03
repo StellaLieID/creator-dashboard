@@ -36,7 +36,7 @@
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
   @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } .hide-sm { display:none; } }
   #login { max-width:380px; margin:12vh auto; text-align:center; }
-  #login input { width:100%; margin:10px 0; }
+  #login input { width:100%; margin:6px 0; } #login form button { width:100%; margin-top:6px; }
   .msg { padding:10px; border-radius:8px; background:#eef7f1; color:var(--green); margin-top:10px; }
   .msg.err { background:#fdecec; color:var(--red); }
   .empty { color:var(--mute); text-align:center; padding:24px; }
@@ -49,8 +49,13 @@
 <div id="login" hidden>
   <h2>Creator Dashboard</h2>
   <p class="muted">Masuk dengan email yang sudah diundang.</p>
-  <input id="email" type="email" placeholder="email@contoh.com" autocomplete="email">
-  <button class="primary" id="sendLink">Kirim link masuk</button>
+  <form id="pwForm">
+    <input id="email" type="email" placeholder="email@contoh.com" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="primary" type="submit" id="pwLogin">Masuk</button>
+  </form>
+  <p class="muted" style="margin-top:18px">Pertama kali masuk atau lupa password?<br>
+    <button id="sendLink" type="button">Kirim link masuk ke email</button></p>
   <div id="loginMsg"></div>
 </div>
 
@@ -59,7 +64,7 @@
     <h1>Creator Dashboard</h1>
     <select id="brand" aria-label="Brand"></select>
     <nav id="tabs"></nav>
-    <div class="who"><span id="me"></span><button id="logout">Keluar</button></div>
+    <div class="who"><span id="me"></span><button id="setPw">Atur password</button><button id="logout">Keluar</button></div>
   </header>
   <main id="view"></main>
 </div>
@@ -101,6 +106,31 @@ $('sendLink').onclick = async () => {
     error ? 'Tidak bisa mengirim link: ' + (error.message || error.code || 'error') : 'Link masuk sudah dikirim. Cek email-mu (juga folder Spam).'));
 };
 $('logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
+$('pwForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('pwLogin').disabled = true;
+  const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  $('pwLogin').disabled = false;
+  if (error) $('loginMsg').replaceChildren(el('div', { class: 'msg err' },
+    'Email atau password salah. Kalau belum pernah membuat password, klik "Kirim link masuk ke email".'));
+};
+$('setPw').onclick = () => {
+  const p1 = el('input', { type: 'password', placeholder: 'Password baru (min. 10 karakter)', autocomplete: 'new-password', style: 'width:100%;margin:6px 0' });
+  const p2 = el('input', { type: 'password', placeholder: 'Ulangi password', autocomplete: 'new-password', style: 'width:100%;margin:6px 0' });
+  const msg = el('div');
+  const save = el('button', { class: 'primary', onclick: async () => {
+    if (p1.value.length < 10) return msg.replaceChildren(el('div', { class: 'msg err' }, 'Minimal 10 karakter.'));
+    if (p1.value !== p2.value) return msg.replaceChildren(el('div', { class: 'msg err' }, 'Kedua password tidak sama.'));
+    save.disabled = true;
+    const { error } = await db.auth.updateUser({ password: p1.value });
+    save.disabled = false;
+    msg.replaceChildren(el('div', { class: 'msg' + (error ? ' err' : '') }, error ? 'Gagal: ' + error.message : 'Password tersimpan. Berikutnya masuk pakai email + password.'));
+    if (!error) { p1.value = ''; p2.value = ''; }
+  } }, 'Simpan password');
+  $('view').replaceChildren(el('div', { class: 'card', style: 'max-width:420px' },
+    el('h3', {}, 'Atur password'), el('p', { class: 'muted' }, 'Pakai password yang tidak dipakai di tempat lain.'), p1, p2, save, msg,
+    el('p', {}, el('button', { onclick: () => render() }, '← Kembali'))));
+};
 
 async function boot() {
   const { data: { session } } = await db.auth.getSession();
