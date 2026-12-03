@@ -105,6 +105,8 @@
   pre.rules { white-space:pre-wrap; font:inherit; margin:0; line-height:1.55; }
   .fields { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; margin:10px 0; }
   .fields label { font-size:13px; color:var(--mute); display:flex; flex-direction:column; gap:4px; }
+  .mailprev { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; line-height:1.55; }
+  .mailprev p { margin:0 0 10px; } .mailprev p:last-child { margin:0; }
   .bar { height:8px; background:var(--fill); border-radius:99px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--pink); border-radius:99px; }
 
 
@@ -628,7 +630,7 @@ async function detail(c) {
             el('dt', {}, 'Delivered'), el('dd', {}, c.delivered_at || '—'),
             el('dt', {}, 'Pantau story'), el('dd', {}, c.story_status ? `${c.story_status}${c.story_watch_until ? ' (sampai ' + c.story_watch_until + ')' : ''}` : '—'),
             el('dt', {}, 'Kontak terakhir'), el('dd', {}, c.last_contact || '—'))),
-        emailBuilder(c, orders || [], lines || [], tpls || [])),
+        emailBuilder(c, orders || [], lines || [], tpls || [], await brandProducts())),
       el('div', {},
         el('div', { class: 'card' }, el('h3', {}, 'Konten'),
           el('p', { class: 'tiny muted' }, 'Hijau = story dengan tag. Oranye = story tanpa tag. Klik untuk membuka bukti.'),
@@ -647,7 +649,32 @@ async function detail(c) {
 }
 
 // ---------- email from template (no Claude, zero quota) ----------
-function emailBuilder(c, orders, lines, tpls) {
+// ---------- email text with product links: [Name](https://...) -> real hyperlinks when pasted ----------
+const escH = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const LINK = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
+function mailHtml(text) {
+  return text.split(/\n{2,}/).map(p => '<p>' + escH(p).replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`).replace(/\n/g, '<br>') + '</p>').join('');
+}
+const mailText = text => text.replace(LINK, '$1');
+function mailPreview(text) { const d = el('div', { class: 'mailprev' }); d.innerHTML = mailHtml(text); d.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; }); return d; }
+async function copyMail(text, btn) {
+  try {
+    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([mailHtml(text)], { type: 'text/html' }), 'text/plain': new Blob([mailText(text)], { type: 'text/plain' }) })]);
+    else await navigator.clipboard.writeText(mailText(text));
+    if (btn) { const o = btn.textContent; btn.textContent = 'Tersalin, tempel di Saral'; setTimeout(() => btn.textContent = o, 2500); }
+  } catch { alert('Tidak bisa menyalin otomatis. Blok teks pratinjau lalu tekan Ctrl+C.'); }
+}
+let PRODUCTS = { brand: null, list: [] };
+async function brandProducts() {
+  if (PRODUCTS.brand !== S.brand.id) {
+    const { data } = await db.from('products').select('name, url').eq('brand_id', S.brand.id).eq('active', true);
+    PRODUCTS = { brand: S.brand.id, list: (data || []).sort((x, y) => y.name.length - x.name.length) };
+  }
+  return PRODUCTS.list;
+}
+const linkProduct = (name, list) => { const n = name.toLowerCase(); const p = list.find(x => x.name.toLowerCase() === n) || list.find(x => x.name.toLowerCase().startsWith(n) || n.startsWith(x.name.toLowerCase())); return p?.url ? `[${name}](${p.url})` : name; };
+
+function emailBuilder(c, orders, lines, tpls, plist = []) {
   const box = el('div', { class: 'card' }, el('h3', {}, 'Buat email dari template'));
   if (!tpls.length) { box.append(el('p', { class: 'muted' }, 'Belum ada template untuk brand ini.')); return box; }
   const prods = (orders[0]?.products || c.products || '').split(',').map(x => x.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
@@ -655,7 +682,7 @@ function emailBuilder(c, orders, lines, tpls) {
   const andList = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
   const set = S.brand.settings || {};
   const F = {
-    name: c.first_name || 'lovely', products: andList(uniq) || 'your Gloot goodies', first_product: uniq[0] || 'Gloot',
+    name: c.first_name || 'lovely', products: andList(uniq.map(x => linkProduct(x, plist))) || 'your goodies', first_product: uniq[0] ? linkProduct(uniq[0], plist) : S.brand.name,
     personal_line: lines[0]?.line || '', ideas_link: set.ideas_link || '', idea: '', sales: '', commission: '', sales_left: '', their_subject: '',
   };
   const sel = el('select', {}, ...tpls.map(t => el('option', { value: t.code }, `${t.code} · ${t.label}`)));
@@ -663,6 +690,8 @@ function emailBuilder(c, orders, lines, tpls) {
   const subj = el('input', { style: 'width:100%' });
   const body = el('textarea', {});
   const warn = el('div');
+  const prev = el('div');
+  body.oninput = () => prev.replaceChildren(el('div', { class: 'tiny muted', style: 'margin:8px 0 4px' }, 'Pratinjau (nama produk jadi link saat ditempel)'), mailPreview(body.value));
   const inputs = {};
   const fill = (txt, t) => (txt || '').replace(/\{\{(\w+)\}\}/g, (_, k) => {
     if (k === 'sale_or_sales') { const n = Number(F[t === 'T7' ? 'sales_left' : 'sales']); return n === 1 ? 'sale' : 'sales'; }
@@ -676,7 +705,7 @@ function emailBuilder(c, orders, lines, tpls) {
       inputs[k].oninput = () => { F[k] = inputs[k].value; draw(); };
       return el('label', {}, k, inputs[k]);
     }));
-    subj.value = fill(t.subject, t.code); body.value = fill(t.body, t.code);
+    subj.value = fill(t.subject, t.code); body.value = fill(t.body, t.code); body.oninput();
     const empty = keys.filter(k => !String(F[k] || '').trim());
     warn.replaceChildren(...[
       !c.first_name || c.needs_name_fix ? el('div', { class: 'msg err' }, 'Nama sapaan belum pasti. Cek dulu di tab "Nama perlu dicek".') : '',
@@ -692,10 +721,10 @@ function emailBuilder(c, orders, lines, tpls) {
     msg.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan di Antrian balasan.';
     if (!error) log('draft_from_template', c.code, { template: sel.value });
   } }, 'Simpan ke Antrian balasan');
-  box.append(el('label', { class: 'tiny muted' }, 'Template'), sel, fieldsBox, el('label', { class: 'tiny muted' }, 'Subjek'), subj, body, warn,
+  box.append(el('label', { class: 'tiny muted' }, 'Template'), sel, fieldsBox, el('label', { class: 'tiny muted' }, 'Subjek'), subj, body, prev, warn,
     el('div', { class: 'row', style: 'margin-top:8px' },
-      el('button', { onclick: () => navigator.clipboard.writeText(subj.value) }, 'Copy subjek'),
-      el('button', { onclick: () => navigator.clipboard.writeText(body.value) }, 'Copy isi'), save, msg));
+      el('button', { onclick: e => { navigator.clipboard.writeText(subj.value); e.target.textContent = 'Subjek tersalin'; } }, 'Salin subjek'),
+      el('button', { onclick: e => copyMail(body.value, e.target) }, 'Salin isi email'), save, msg));
   draw();
   return box;
 }
@@ -1173,6 +1202,8 @@ async function inbox() {
     let draftBox;
     if (d) {
       const ta = el('textarea', {}); ta.value = d.edited_body || d.body;
+      const pv = el('div'); const showPv = () => pv.replaceChildren(mailPreview(ta.value)); ta.oninput = showPv; showPv();
+      ta.hidden = true;
       const set = async (status, extra = {}) => {
         const { error } = await db.from('drafts').update({ status, edited_body: ta.value !== d.body ? ta.value : null, reviewed_at: new Date().toISOString(), ...extra }).eq('id', d.id);
         if (error) return alert('Tidak tersimpan: ' + error.message);
@@ -1183,9 +1214,10 @@ async function inbox() {
         el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:6px' }, el('b', {}, 'Saran draft'),
           el('span', { class: 'pill' }, d.template_code ? 'Template ' + d.template_code : d.source === 'claude' ? 'Ditulis Claude' : 'Manual')),
         d.flag_reason ? el('div', { class: 'msg', style: 'background:var(--amberbg);color:#8A4B00;margin:0 0 8px' }, d.flag_reason) : '',
-        d.subject ? el('p', { class: 'tiny', style: 'margin:0 0 6px' }, 'Subjek: ', d.subject) : '', ta,
+        d.subject ? el('p', { class: 'tiny', style: 'margin:0 0 6px' }, 'Subjek: ', d.subject) : '', pv, ta,
         el('div', { class: 'row', style: 'margin-top:10px' },
-          el('button', { onclick: e => { navigator.clipboard.writeText(ta.value); e.target.textContent = 'Tersalin'; } }, 'Salin draft'),
+          el('button', { onclick: e => copyMail(ta.value, e.target) }, 'Salin draft'),
+          el('button', { onclick: e => { ta.hidden = !ta.hidden; e.target.textContent = ta.hidden ? 'Ubah teks' : 'Selesai mengubah'; } }, 'Ubah teks'),
           lastThread ? el('a', { href: 'https://app.getsaral.com/dashboard/inbox?threadId=' + encodeURIComponent(lastThread.thread_id), target: '_blank', rel: 'noopener' }, el('button', {}, 'Buka di Saral')) : '',
           d.status === 'review' ? el('button', { class: 'primary', onclick: () => set('sent', { sent_at: new Date().toISOString() }) }, 'Sudah dikirim') : el('span', { class: 'pill flag' }, 'Menunggu keputusan Stella'),
           d.status === 'review' ? el('button', { onclick: async () => {
