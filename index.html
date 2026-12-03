@@ -112,14 +112,17 @@ async function boot() {
     return;
   }
   S.me = me;
-  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings').eq('active', true).order('name');
+  const { data: brands } = await db.from('brands').select('id, slug, name, currency, settings, client:clients(name)').eq('active', true).order('name');
   S.brands = brands || [];
   const saved = localStorageGet('brand');
   S.brand = S.brands.find(b => b.slug === saved) || S.brands[0] || null;
   $('login').hidden = true; $('app').hidden = false;
   $('me').textContent = (me.display_name || me.email) + (me.role === 'owner' ? ' · owner' : '');
   const sel = $('brand');
-  sel.replaceChildren(...S.brands.map(b => el('option', { value: b.slug }, b.name)));
+  const groups = {};
+  for (const b of S.brands) (groups[b.client?.name || 'Lainnya'] ||= []).push(b);
+  sel.replaceChildren(...Object.keys(groups).sort().map(g =>
+    el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
   if (S.brand) sel.value = S.brand.slug;
   sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; load(); };
   renderTabs();
@@ -173,7 +176,7 @@ function pipeline() {
   const stages = [...STAGES, ...extra].filter(([s]) => counts[s]);
   const box = el('div', { class: 'card' },
     el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:10px' },
-      el('b', {}, `${S.brand.name}: ${S.creators.length} creator`),
+      el('b', {}, `${S.brand.client?.name ? S.brand.client.name + ' · ' : ''}${S.brand.name}: ${S.creators.length} creator`),
       el('input', { id: 'q', placeholder: 'Cari nama, IG, email, ID…', value: S.q })),
     el('div', { class: 'stages' },
       el('div', { class: 'stage' + (S.stage ? '' : ' on'), onclick: () => { S.stage = null; render(); } }, el('b', {}, String(S.creators.length)), el('span', {}, 'Semua')),
