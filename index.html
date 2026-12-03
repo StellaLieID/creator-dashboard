@@ -55,7 +55,7 @@
   main { padding:28px 32px 60px; max-width:1100px; margin:0 auto; }
   .pagetitle { font-size:34px; font-weight:700; margin:4px 0 18px; letter-spacing:-.03em; }
   .pagesub { color:var(--mute); margin:-12px 0 20px; }
-  .topbar, .tabbar { display:none; }
+  .topbar, .tabbar, .mbrand { display:none; }
 
   /* inset grouped sections */
   .card { background:var(--card); border-radius:14px; padding:16px 18px; margin-bottom:22px; }
@@ -107,6 +107,18 @@
   .fields label { font-size:13px; color:var(--mute); display:flex; flex-direction:column; gap:4px; }
   .bar { height:8px; background:var(--fill); border-radius:99px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--pink); border-radius:99px; }
 
+
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px; }
+  .kpi { background:var(--card); border-radius:14px; padding:16px 18px; }
+  .kpi .lab { color:var(--mute); font-size:13px; }
+  .kpi .val { font-size:30px; font-weight:700; letter-spacing:-.03em; margin:2px 0 8px; font-variant-numeric:tabular-nums; }
+  .kpi .val small { font-size:15px; font-weight:500; color:var(--mute); letter-spacing:0; }
+  .kpi .bar { height:10px; } .kpi .note { font-size:12px; color:var(--mute); margin-top:6px; }
+  .chartcard { background:var(--card); border-radius:14px; padding:16px 18px; margin-bottom:22px; position:relative; }
+  .legend { display:flex; gap:16px; font-size:13px; color:var(--mute); } .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .tip { position:absolute; pointer-events:none; background:#fff; border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.15); padding:8px 10px; font-size:13px; white-space:nowrap; }
+  .chartcard svg text { font-size:11px; fill:rgba(60,60,67,.6); }
+  @media (max-width:760px) { .kpis { grid-template-columns:1fr; } }
   @media (max-width:760px) {
     #app:not([hidden]) { display:block; }
     aside { position:fixed; inset:0 auto 0 0; z-index:30; width:86vw; max-width:320px; transform:translateX(-102%); transition:transform .25s ease; box-shadow:0 0 40px rgba(0,0,0,.2); }
@@ -114,6 +126,7 @@
     main { padding:12px 16px 100px; }
     .pagetitle { font-size:30px; }
     .grid2 { grid-template-columns:1fr; } .hide-sm { display:none; }
+    .mbrand { display:inline-flex; align-items:center; gap:6px; margin:12px 16px 0; background:#fff; color:var(--ink); font-weight:600; border-radius:99px; padding:6px 14px; box-shadow:0 0 0 1px var(--line); }
     .tabbar { display:flex; position:fixed; left:0; right:0; bottom:0; z-index:20; background:rgba(249,249,249,.92); backdrop-filter:saturate(180%) blur(20px); -webkit-backdrop-filter:saturate(180%) blur(20px); border-top:1px solid var(--line); padding:6px 4px calc(6px + env(safe-area-inset-bottom)); }
     .tabbar button { flex:1; background:none; color:var(--mute); display:flex; flex-direction:column; align-items:center; gap:2px; font-size:10px; font-weight:500; padding:4px 0; position:relative; }
     .tabbar button svg { width:25px; height:25px; }
@@ -146,6 +159,7 @@
     <div class="who"><span id="me"></span><button id="setPw">Atur password</button><button id="logout">Keluar</button></div>
   </aside>
   <div class="content">
+    <button id="mbrand" class="mbrand" aria-haspopup="dialog"></button>
     <main id="view"></main>
   </div>
   <nav class="tabbar" id="tabbar" aria-label="Menu utama"></nav>
@@ -273,7 +287,7 @@ function tabs() {
     ['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]],
   ];
   if (owner) g.push(['Keputusan Stella', [['morning', 'Persetujuan']]]);
-  if (owner && S.showSettings) g.push([`Pengaturan ${S.brand?.name || ''}`, [['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]]);
+  if (owner && S.showSettings) g.push([`Pengaturan ${S.brand?.name || ''}`, [['targets', 'Target'], ['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]]);
   if (owner && ['clients', 'portfolio'].includes(S.tab)) g.push(['Semua klien', [['clients', 'Klien & brand'], ['portfolio', 'Portofolio']]]);
   return g;
 }
@@ -286,7 +300,7 @@ function renderTabs() {
     title ? el('div', { class: 'navlabel' }, title) : '',
     ...items.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))))),
     ...(S.me?.role === 'owner' ? [el('div', { class: 'navgroup' }, el('button', {
-      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
+      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['targets', 'rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
       icon('gear'), S.showSettings ? 'Tutup pengaturan' : 'Pengaturan'))] : []));
   renderWs();
   const tb = [['today', S.me?.role === 'owner' ? 'Overview' : 'Tugas'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']];
@@ -296,6 +310,7 @@ function renderTabs() {
 document.addEventListener('click', e => { const sd = $('side'); if (sd.classList.contains('open') && !sd.contains(e.target) && !$('tabbar').contains(e.target)) sd.classList.remove('open'); });
 
 function renderWs() {
+  $('mbrand').textContent = (S.brand?.name || 'Pilih brand') + ' ⌄';
   $('wsName').textContent = S.brand?.name || 'Pilih brand';
   $('wsClient').textContent = S.brand?.client?.name ? 'Klien: ' + S.brand.client.name : '';
 }
@@ -307,6 +322,7 @@ function pickBrand(slug) {
 function closeSheet() { $('sheet').hidden = true; }
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+$('mbrand').onclick = () => $('ws').onclick();
 $('ws').onclick = () => {
   const owner = S.me?.role === 'owner';
   const q = el('input', { placeholder: 'Cari brand atau klien', 'aria-label': 'Cari brand' });
@@ -335,6 +351,10 @@ async function loadCounts() {
     n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)),
     n(head('drafts').eq('brand_id', S.brand.id).eq('status', 'review')),
     S.me?.role === 'owner' ? n(head('approvals').eq('status', 'pending')) : 0]);
+  const [{ data: tg }, { data: ac }] = await Promise.all([
+    db.from('kpi_targets').select('metric, period, period_start, target').eq('brand_id', S.brand.id).order('period_start'),
+    db.from('kpi_actuals').select('metric, period, period_start, actual').eq('brand_id', S.brand.id).order('period_start')]);
+  S.kpi = { targets: tg || [], actuals: ac || [] };
   S.counts = { inbox: inbox + review, waiting: inbox, ready: review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
   if (S.me?.role === 'owner') {
     const dayAgo = new Date(Date.now() - 864e5).toISOString();
@@ -354,6 +374,94 @@ async function loadCounts() {
 }
 
 // ---------- today (home) ----------
+// ---------- KPI: progress to target + target vs actual chart ----------
+const KC = { target: '#3D7BD9', actual: '#E0245E' };   // validated pair (CVD + contrast pass)
+const iso = d => d.toISOString().slice(0, 10);
+function weekStart(d = new Date()) { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const back = (x.getUTCDay() - 5 + 7) % 7; x.setUTCDate(x.getUTCDate() - back); return x; } // Fri–Thu weeks
+function monthStart(d = new Date()) { return new Date(Date.UTC(d.getFullYear(), d.getMonth(), 1)); }
+function targetFor(metric, startIso) { let t = null; for (const r of S.kpi?.targets || []) if (r.metric === metric && r.period_start <= startIso) t = r; return t ? Number(t.target) : null; }
+function actualFor(metric, startIso) { const r = (S.kpi?.actuals || []).find(x => x.metric === metric && x.period_start === startIso); return r ? Number(r.actual) : null; }
+const money = n => '$' + Math.round(n).toLocaleString('en-US');
+function kpiBlock() {
+  const k = S.kpi || { targets: [], actuals: [] };
+  if (!k.targets.length) return S.me?.role === 'owner' ? el('div', { class: 'card' }, el('b', {}, 'Belum ada target untuk ' + S.brand.name), el('p', { class: 'muted tiny' }, 'Isi target di Pengaturan, Target.')) : '';
+  const ws = iso(weekStart()), ms = iso(monthStart());
+  const tile = (label, actual, target, fmtv, note) => {
+    const pct = target && actual != null ? Math.min(100, Math.round(100 * actual / target)) : 0;
+    return el('div', { class: 'kpi' }, el('div', { class: 'lab' }, label),
+      el('div', { class: 'val' }, actual == null ? '—' : fmtv(actual), el('small', {}, target ? ` dari ${fmtv(target)}` : ' (belum ada target)')),
+      el('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': label }, el('i', { style: `width:${pct}%` })),
+      el('div', { class: 'note' }, note));
+  };
+  const nextRev = (k.targets.find(r => r.metric === 'revenue_usd' && r.period_start > ms) || {});
+  const revT = targetFor('revenue_usd', ms), revA = actualFor('revenue_usd', ms);
+  const outT = targetFor('outreach', ws), outA = actualFor('outreach', ws);
+  const tiles = el('div', { class: 'kpis' },
+    tile('Outreach minggu ini (Jumat–Kamis)', outA, outT, n => Math.round(n).toLocaleString('id-ID'),
+      outA == null ? 'Angka aktual muncul setelah pembaca Saral menghitung outreach.' : `${Math.max(0, outT - outA)} lagi untuk capai target minggu ini`),
+    tile('Revenue affiliate bulan ini', revA, revT, money,
+      revA == null ? 'Angka aktual muncul setelah pembaca Sathi tersambung.' + (!revT && nextRev.target ? ` Target ${money(nextRev.target)} mulai ${new Date(nextRev.period_start).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}.` : '')
+        : revT ? `${Math.round(100 * revA / revT)}% dari target bulan ini` : ''));
+  // chart
+  let mode = 'revenue';
+  const box = el('div', { class: 'chartcard' });
+  const draw = () => {
+    const pts = [];
+    if (mode === 'revenue') {
+      const first = (k.targets.concat(k.actuals).filter(r => r.metric === 'revenue_usd').map(r => r.period_start).sort()[0]) || ms;
+      const start = new Date(Math.min(new Date('2026-11-01'), new Date(first)));
+      const lastT = k.targets.filter(r => r.metric === 'revenue_usd').map(r => r.period_start).sort().at(-1) || ms;
+      const end = new Date(Math.max(new Date(ms), new Date(lastT)));
+      for (let d = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)); d <= end; d.setUTCMonth(d.getUTCMonth() + 1)) {
+        const i = iso(d); pts.push({ key: i, label: d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit', timeZone: 'UTC' }), t: targetFor('revenue_usd', i), a: actualFor('revenue_usd', i) });
+      }
+    } else {
+      const w = weekStart();
+      for (let n = 7; n >= 0; n--) { const d = new Date(w); d.setUTCDate(d.getUTCDate() - 7 * n); const i = iso(d);
+        pts.push({ key: i, label: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' }), t: targetFor('outreach', i), a: actualFor('outreach', i) }); }
+    }
+    const fv = mode === 'revenue' ? money : n => Math.round(n).toLocaleString('id-ID');
+    const W = window.innerWidth < 760 ? 380 : 720, H = window.innerWidth < 760 ? 220 : 240, L = 48, R = 8, T = 18, B = 30;
+    const raw = Math.max(1, ...pts.flatMap(p => [p.t || 0, p.a || 0])) * 1.1 / 4;
+    const mag = 10 ** Math.floor(Math.log10(raw)); const stp = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw);
+    const max = stp * 4;
+    const step = (W - L - R) / pts.length, bw = Math.min(26, step / 3);
+    const y = v => T + (H - T - B) * (1 - v / max);
+    const ticks = [0, 1, 2, 3, 4].map(f => f * stp);
+    const svg = [`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Target vs aktual">`];
+    for (const t of ticks) svg.push(`<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="rgba(60,60,67,.12)"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${fv(t)}</text>`);
+    pts.forEach((p, i) => {
+      const cx = L + step * i + step / 2;
+      const bar = (v, x, c) => v == null ? '' : `<path d="M${x},${y(0)} V${y(v) + 4} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${y(0)} Z" fill="${c}"/>`;
+      svg.push(`<g data-i="${i}">`, `<rect x="${cx - step / 2}" y="${T}" width="${step}" height="${H - T - B}" fill="transparent"/>`,
+        bar(p.t, cx - bw - 1, KC.target), bar(p.a, cx + 1, KC.actual),
+        p.t != null ? `<text x="${cx - bw / 2 - 1}" y="${y(p.t) - 5}" text-anchor="middle">${fv(p.t)}</text>` : '',
+        `<text x="${cx}" y="${H - 10}" text-anchor="middle">${p.label}</text></g>`);
+    });
+    svg.push('</svg>');
+    const tip = el('div', { class: 'tip', hidden: '' });
+    const plot = el('div'); plot.innerHTML = svg.join('');
+    plot.querySelectorAll('g[data-i]').forEach(g => {
+      g.addEventListener('mousemove', e => { const p = pts[+g.dataset.i]; const r = box.getBoundingClientRect();
+        tip.replaceChildren(el('b', {}, p.label), el('br'), `Target: ${p.t == null ? '—' : fv(p.t)}`, el('br'), `Aktual: ${p.a == null ? 'belum ada data' : fv(p.a)}`);
+        tip.hidden = false; tip.style.left = Math.min(e.clientX - r.left + 12, r.width - 170) + 'px'; tip.style.top = (e.clientY - r.top - 10) + 'px'; });
+      g.addEventListener('mouseleave', () => tip.hidden = true);
+    });
+    const table = el('table', { hidden: '' }, el('thead', {}, el('tr', {}, el('th', {}, mode === 'revenue' ? 'Bulan' : 'Minggu mulai'), el('th', { class: 'num' }, 'Target'), el('th', { class: 'num' }, 'Aktual'))),
+      el('tbody', {}, ...pts.map(p => el('tr', {}, el('td', {}, p.label), el('td', { class: 'num' }, p.t == null ? '—' : fv(p.t)), el('td', { class: 'num' }, p.a == null ? '—' : fv(p.a))))));
+    box.replaceChildren(
+      el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:8px' },
+        el('div', { class: 'seg' }, ...[['revenue', 'Revenue per bulan'], ['outreach', 'Outreach per minggu']].map(([m, l]) => el('button', { class: mode === m ? 'on' : '', onclick: () => { mode = m; draw(); } }, l))),
+        el('div', { class: 'legend' }, el('span', {}, el('i', { style: `background:${KC.target}` }), 'Target'), el('span', {}, el('i', { style: `background:${KC.actual}` }), 'Aktual'))),
+      plot, tip, table,
+      el('div', { class: 'row', style: 'justify-content:space-between' },
+        el('span', { class: 'tiny muted' }, pts.some(p => p.a != null) ? '' : 'Bar aktual muncul setelah datanya tersambung.'),
+        el('button', { style: 'background:none;padding:4px 0', onclick: e => { table.hidden = !table.hidden; plot.hidden = !table.hidden; e.target.textContent = table.hidden ? 'Lihat tabel' : 'Lihat grafik'; } }, 'Lihat tabel')));
+  };
+  draw();
+  return el('div', {}, el('div', { class: 'sechead' }, 'Target ' + S.brand.name), tiles, box);
+}
+
 function today() {
   const c = S.counts || {};
   const owner = S.me?.role === 'owner';
@@ -367,6 +475,7 @@ function today() {
     return el('div', {},
       el('h1', { class: 'pagetitle' }, 'Tugas hari ini'),
       el('p', { class: 'pagesub' }, `${S.brand.name}, ${date}. ${total ? `Ada ${total} tugas.` : 'Semua tugas beres.'}`),
+      kpiBlock(),
       el('div', { class: 'list' },
         row('inbox', c.waiting || 0, 'Creator menunggu balasan', 'Minta draft atau tulis dari template, lalu kirim dari Saral'),
         row('inbox', c.ready || 0, 'Draft siap dicek', 'Cek, salin, kirim dari Saral, lalu klik Sudah dikirim'),
@@ -381,6 +490,7 @@ function today() {
   return el('div', {},
     el('h1', { class: 'pagetitle' }, 'Overview'),
     el('p', { class: 'pagesub' }, `${S.brand.name}, ${date}.`),
+    kpiBlock(),
     el('div', { class: 'sechead' }, 'Perlu kamu putuskan'),
     el('div', { class: 'list' }, ...(ap.length ? ap.map(x => el('button', { class: 'li', onclick: () => go('morning') },
       el('span', { class: 'txt' }, x.summary, el('small', {}, 'Diajukan ' + fmt(x.created_at))), el('span', { class: 'chev' }, '›')))
@@ -396,12 +506,7 @@ function today() {
     el('div', { class: 'list' },
       el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Inbox Saral terakhir dibaca',
         el('small', { style: stale ? 'color:var(--red)' : '' }, fmt(c.lastRead) + (stale ? '. Lebih dari 6 jam: nyalakan runner di laptop, lalu jalankan Baca inbox Saral.' : ''))))),
-    el('div', { class: 'sechead' }, 'Target ' + S.brand.name),
-    el('div', { class: 'list' }, el('div', { class: 'li', style: 'cursor:default;display:block' },
-      el('div', { class: 'row', style: 'justify-content:space-between' }, el('span', {}, 'Revenue affiliate bulan ini'),
-        el('span', { class: 'muted tiny' }, S.brand.target_usd_monthly ? `Target $${Number(S.brand.target_usd_monthly).toLocaleString('en-US')}` : 'Target belum diisi')),
-      el('div', { class: 'bar', style: 'margin:10px 0 6px' }, el('i', { style: 'width:0' })),
-      el('small', { class: 'muted' }, 'Angka revenue muncul setelah pembaca Sathi tersambung.'))));
+  );
 }
 
 async function load() {
@@ -445,6 +550,7 @@ function render() {
   if (S.tab === 'paid') return paidDeals().then(n => v.replaceChildren(n));
   if (S.tab === 'products') return products().then(n => v.replaceChildren(n));
   if (S.tab === 'rules') return rules().then(n => v.replaceChildren(n));
+  if (S.tab === 'targets') return targetsPage().then(n => v.replaceChildren(n));
   if (S.tab === 'templates') return templatesPage().then(n => v.replaceChildren(n));
   if (S.tab === 'clients') return clientsPage().then(n => v.replaceChildren(n));
   if (S.tab === 'portfolio') return portfolio().then(n => v.replaceChildren(n));
@@ -763,6 +869,35 @@ async function products() {
   } }, 'Tambah produk');
   return el('div', {}, box, el('div', { class: 'card' }, el('h3', {}, 'Tambah produk ' + S.brand.name),
     el('div', { class: 'fields' }, field('Nama', n), field('Link', u), field('Harga', pr), field('Niche', ni), field('Produk hero?', he)), el('div', { class: 'row' }, add, msg)));
+}
+
+// ---------- KPI targets (per brand; owner edits) ----------
+async function targetsPage() {
+  const { data } = await db.from('kpi_targets').select('id, metric, period, period_start, target, note').eq('brand_id', S.brand.id).order('metric').order('period_start');
+  const NAME = { outreach: 'Outreach per minggu', revenue_usd: 'Revenue affiliate per bulan (USD)' };
+  const wrap = el('div', {}, el('p', { class: 'pagesub' }, `Target ${S.brand.name}. Setiap target berlaku mulai tanggal itu sampai ada target berikutnya.`));
+  for (const m of ['revenue_usd', 'outreach']) {
+    const rows = (data || []).filter(r => r.metric === m);
+    wrap.append(el('div', { class: 'sechead' }, NAME[m]), el('div', { class: 'list' }, ...(rows.length ? rows.map(r => el('div', { class: 'li', style: 'cursor:default' },
+      el('span', { class: 'txt' }, (m === 'revenue_usd' ? money(r.target) : r.target + ' creator') + ' mulai ' + new Date(r.period_start).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), el('small', {}, r.note || '')),
+      el('button', { onclick: async () => { if (!confirm('Hapus target ini?')) return; await db.from('kpi_targets').delete().eq('id', r.id); log('delete_target', S.brand.slug, r); render(); } }, 'Hapus')))
+      : [el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt muted' }, 'Belum ada target.'))])));
+  }
+  const metric = el('select', {}, el('option', { value: 'revenue_usd' }, NAME.revenue_usd), el('option', { value: 'outreach' }, NAME.outreach));
+  const start = el('input', { type: 'month', value: new Date().toISOString().slice(0, 7) });
+  const val = el('input', { type: 'number', placeholder: 'mis. 3000' }), note = el('input', { placeholder: 'Catatan (opsional)' });
+  const msg = el('span', { class: 'tiny muted' });
+  const add = el('button', { class: 'primary', onclick: async () => {
+    if (!val.value) return msg.textContent = 'Isi angka targetnya.';
+    let ps = start.value + '-01';
+    if (metric.value === 'outreach') ps = iso(weekStart(new Date(ps + 'T00:00:00')));
+    const { error } = await db.from('kpi_targets').upsert({ brand_id: S.brand.id, metric: metric.value, period: metric.value === 'outreach' ? 'week' : 'month', period_start: ps, target: Number(val.value), note: note.value || null }, { onConflict: 'brand_id,metric,period_start' });
+    if (error) return msg.textContent = 'Tidak tersimpan: ' + error.message;
+    log('set_target', S.brand.slug, { metric: metric.value, ps, target: val.value }); render();
+  } }, 'Simpan target');
+  wrap.append(el('div', { class: 'card' }, el('h3', {}, 'Tambah atau ubah target'),
+    el('div', { class: 'fields' }, field('Jenis', metric), field('Mulai bulan', start), field('Target', val), field('Catatan', note)), el('div', { class: 'row' }, add, msg)));
+  return wrap;
 }
 
 // ---------- email templates (per brand; owner edits) ----------
