@@ -5,66 +5,122 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Creator Dashboard</title>
 <style>
-  :root { --bg:#faf8f6; --card:#fff; --ink:#1f1d1b; --mute:#77716b; --line:#e8e3de; --pink:#d6457c; --pinkbg:#fbe9f0; --green:#2f8a57; --amber:#b7791f; --red:#c53030; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-  #app:not([hidden]) { display:flex; min-height:100vh; }
-  aside { width:230px; flex:none; background:var(--card); border-right:1px solid var(--line); padding:16px 12px; display:flex; flex-direction:column; gap:12px; position:sticky; top:0; height:100vh; overflow-y:auto; }
-  aside h1 { font-size:16px; margin:0 4px; }
-  aside select { width:100%; }
-  .navgroup { display:flex; flex-direction:column; gap:2px; }
-  .navlabel { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:8px 8px 4px; }
-  .navgroup button { text-align:left; border:0; background:none; border-radius:8px; padding:8px 10px; width:100%; }
-  .navgroup button:hover { background:#f6f2ee; }
-  .navgroup button.on { background:var(--pinkbg); color:var(--pink); font-weight:600; }
-  .navgroup .count { float:right; background:var(--pink); color:#fff; border-radius:99px; font-size:11px; padding:0 7px; }
-  .who { margin-top:auto; color:var(--mute); font-size:13px; display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--line); padding-top:12px; }
-  .content { flex:1; min-width:0; }
-  .topbar { display:none; }
-  @media (max-width:760px) {
-    #app:not([hidden]) { display:block; }
-    aside { position:fixed; left:0; top:0; z-index:20; transform:translateX(-100%); transition:transform .2s; box-shadow:0 0 30px rgba(0,0,0,.15); }
-    aside.open { transform:none; }
-    .topbar { display:flex; gap:10px; align-items:center; position:sticky; top:0; z-index:10; background:var(--card); border-bottom:1px solid var(--line); padding:10px 12px; }
+  /* iOS-style system: grouped background, inset grouped lists, large titles, system colors */
+  :root {
+    --bg:#F2F2F7; --card:#FFFFFF; --ink:#000000; --mute:rgba(60,60,67,.6); --mute2:rgba(60,60,67,.3); --line:rgba(60,60,67,.18);
+    --fill:rgba(118,118,128,.12); --pink:#FF2D55; --pinkbg:rgba(255,45,85,.1); --green:#34C759; --greenbg:rgba(52,199,89,.12);
+    --amber:#FF9500; --amberbg:rgba(255,149,0,.12); --red:#FF3B30; --redbg:rgba(255,59,48,.1); --blue:#007AFF; --side:#F7F7FA;
   }
-  select, input, button, textarea { font:inherit; }
-  select, input, textarea { border:1px solid var(--line); border-radius:8px; padding:7px 10px; background:#fff; }
-  button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 12px; cursor:pointer; }
-  button.primary { background:var(--pink); border-color:var(--pink); color:#fff; }
-  button:disabled { opacity:.5; cursor:default; }
-  main { padding:16px; max-width:1200px; margin:0 auto; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
-  .stages { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; }
-  .stage { border:1px solid var(--line); border-radius:10px; padding:10px; cursor:pointer; background:#fff; }
-  .stage.on { border-color:var(--pink); background:var(--pinkbg); }
-  .stage b { display:block; font-size:22px; }
-  .stage span { color:var(--mute); font-size:12px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased; letter-spacing:-.01em; }
+  h1, h2, h3 { letter-spacing:-.02em; }
+  a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underline; }
+  :focus-visible { outline:3px solid rgba(0,122,255,.45); outline-offset:2px; border-radius:8px; }
+  select, input, button, textarea { font:inherit; letter-spacing:inherit; }
+  select, input, textarea { border:0; border-radius:10px; padding:9px 12px; background:var(--fill); color:var(--ink); }
+  input:focus, textarea:focus, select:focus { outline:none; box-shadow:0 0 0 3px rgba(0,122,255,.3); background:#fff; }
+  button { border:0; background:var(--fill); color:var(--blue); border-radius:10px; padding:8px 14px; cursor:pointer; font-weight:500; }
+  button:hover { filter:brightness(.97); }
+  button.primary { background:var(--pink); color:#fff; font-weight:600; }
+  button:disabled { opacity:.4; cursor:default; }
+
+  /* layout: sidebar on wide screens, tab bar on iPhone */
+  #app:not([hidden]) { display:flex; min-height:100vh; }
+  aside { width:260px; flex:none; background:var(--side); border-right:1px solid var(--line); padding:20px 12px; display:flex; flex-direction:column; gap:10px; position:sticky; top:0; height:100vh; overflow-y:auto; }
+  aside h1 { font-size:20px; font-weight:700; margin:0 8px 4px; }
+  aside select { width:100%; font-weight:600; }
+  .navgroup { display:flex; flex-direction:column; gap:1px; margin-top:6px; }
+  .navlabel { font-size:13px; font-weight:600; color:var(--mute); margin:6px 10px 4px; }
+  .navgroup button { display:flex; align-items:center; gap:10px; text-align:left; background:none; color:var(--ink); border-radius:9px; padding:7px 10px; width:100%; font-weight:400; }
+  .navgroup button svg { width:20px; height:20px; flex:none; color:var(--pink); }
+  .navgroup button:hover { background:rgba(0,0,0,.04); filter:none; }
+  .navgroup button.on { background:var(--pink); color:#fff; font-weight:600; }
+  .navgroup button.on svg { color:#fff; }
+  .badge { margin-left:auto; min-width:22px; text-align:center; border-radius:99px; font-size:12px; font-weight:600; padding:1px 7px; background:var(--pink); color:#fff; }
+  .navgroup button.on .badge { background:#fff; color:var(--pink); }
+  .navmore { background:none !important; color:var(--mute) !important; font-size:13px; text-align:left; padding:6px 10px !important; }
+  .who { margin-top:auto; color:var(--mute); font-size:13px; display:flex; flex-direction:column; gap:6px; padding:12px 6px 0; border-top:1px solid var(--line); }
+  .who button { background:none; text-align:left; padding:6px 4px; }
+  .content { flex:1; min-width:0; }
+  .ws { display:grid; grid-template-columns:1fr auto; text-align:left; background:#fff; color:var(--ink); border-radius:12px; padding:10px 12px; box-shadow:0 0 0 1px var(--line); }
+  .ws span:first-child { font-weight:700; font-size:16px; } .ws small { grid-column:1; color:var(--mute); font-size:12px; font-weight:400; }
+  .wschev { grid-column:2; grid-row:1 / span 2; align-self:center; color:var(--mute); font-size:18px; }
+  .sheetwrap { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.25); display:flex; align-items:flex-start; justify-content:center; padding:8vh 16px; }
+  .sheetwrap[hidden] { display:none; }
+  .sheet { background:var(--bg); border-radius:16px; width:100%; max-width:460px; max-height:80vh; overflow:auto; padding:18px 16px; box-shadow:0 20px 60px rgba(0,0,0,.25); }
+  .sheet h2 { font-size:22px; margin:2px 4px 12px; }
+  .sheet input { width:100%; margin-bottom:14px; }
+  .li.cur .txt { color:var(--pink); font-weight:600; }
+  @media (max-width:760px) { .sheetwrap { align-items:flex-end; padding:0; } .sheet { border-radius:16px 16px 0 0; max-height:85vh; padding-bottom:calc(18px + env(safe-area-inset-bottom)); } }
+  main { padding:28px 32px 60px; max-width:1100px; margin:0 auto; }
+  .pagetitle { font-size:34px; font-weight:700; margin:4px 0 18px; letter-spacing:-.03em; }
+  .pagesub { color:var(--mute); margin:-12px 0 20px; }
+  .topbar, .tabbar { display:none; }
+
+  /* inset grouped sections */
+  .card { background:var(--card); border-radius:14px; padding:16px 18px; margin-bottom:22px; }
+  .card h3 { font-size:17px; font-weight:600; margin:0 0 10px; }
+  .sechead { font-size:13px; color:var(--mute); margin:0 18px 6px; }
+  .list { background:var(--card); border-radius:14px; overflow:hidden; margin-bottom:22px; }
+  .li { display:flex; align-items:center; gap:14px; padding:13px 18px; position:relative; cursor:pointer; background:none; width:100%; border-radius:0; color:var(--ink); font-weight:400; text-align:left; }
+  .li + .li::before { content:""; position:absolute; top:0; left:18px; right:0; height:1px; background:var(--line); }
+  .li:hover { background:rgba(0,0,0,.025); filter:none; }
+  .li .big { font-size:28px; font-weight:700; min-width:64px; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  .li .txt { flex:1; } .li .txt small { display:block; color:var(--mute); font-size:13px; }
+  .li .chev { color:var(--mute2); font-size:20px; }
+  .seg { display:inline-flex; background:var(--fill); border-radius:9px; padding:2px; gap:2px; flex-wrap:wrap; }
+  .seg button { background:none; color:var(--ink); padding:6px 14px; border-radius:7px; font-weight:500; font-size:14px; }
+  .seg button.on, .seg button.primary { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+
+  .stages { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .stage { flex:none; min-width:118px; border-radius:12px; padding:10px 14px; cursor:pointer; background:var(--fill); }
+  .stage.on { background:var(--pink); color:#fff; } .stage.on span { color:rgba(255,255,255,.85); }
+  .stage b { display:block; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .stage span { color:var(--mute); font-size:13px; }
   table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { font-size:12px; color:var(--mute); font-weight:600; }
-  tr.click { cursor:pointer; } tr.click:hover { background:#fdf6f9; }
-  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; background:#f1eeeb; }
-  .pill.flag { background:#fff3e0; color:var(--amber); }
+  th, td { text-align:left; padding:11px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr:last-child td { border-bottom:0; }
+  th { font-size:13px; color:var(--mute); font-weight:500; }
+  tr.click { cursor:pointer; } tr.click:hover { background:rgba(0,0,0,.025); }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:500; background:var(--fill); color:var(--ink); }
+  .pill.flag { background:var(--amberbg); color:#B36200; }
   .muted { color:var(--mute); }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-  @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } .hide-sm { display:none; } }
-  #login { max-width:380px; margin:12vh auto; text-align:center; }
-  #login input { width:100%; margin:6px 0; } #login form button { width:100%; margin-top:6px; }
-  .msg { padding:10px; border-radius:8px; background:#eef7f1; color:var(--green); margin-top:10px; }
-  .msg.err { background:#fdecec; color:var(--red); }
-  .empty { color:var(--mute); text-align:center; padding:24px; }
-  dl { display:grid; grid-template-columns:130px 1fr; gap:4px 10px; margin:0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  #login { max-width:360px; margin:14vh auto; text-align:center; padding:0 20px; }
+  #login h2 { font-size:28px; }
+  #login input { width:100%; margin:6px 0; padding:12px 14px; } #login form button { width:100%; margin-top:8px; padding:12px; }
+  #login #sendLink { background:none; }
+  .msg { padding:11px 14px; border-radius:12px; background:var(--greenbg); color:#1E7B3A; margin-top:10px; }
+  .msg.err { background:var(--redbg); color:#C4241A; }
+  .empty { color:var(--mute); text-align:center; padding:32px 20px; }
+  dl { display:grid; grid-template-columns:140px 1fr; gap:8px 12px; margin:0; }
   dt { color:var(--mute); }
-  textarea { width:100%; min-height:160px; }
-  .tiny { font-size:12px; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { border:1px solid var(--line); border-radius:8px; padding:4px 8px; font-size:12px; background:#fff; }
-  .chip.ok { border-color:#bfe3cc; background:#eef7f1; } .chip.no { border-color:#f3d9b0; background:#fff7ea; }
+  textarea { width:100%; min-height:170px; line-height:1.5; }
+  .tiny { font-size:13px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 12px; }
+  .chip { border-radius:99px; padding:4px 10px; font-size:13px; background:var(--fill); }
+  .chip.ok { background:var(--greenbg); } .chip.no { background:var(--amberbg); }
   .num { text-align:right; font-variant-numeric:tabular-nums; }
-  pre.rules { white-space:pre-wrap; font:inherit; margin:0; }
-  .fields { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:8px; margin:8px 0; }
-  .fields label { font-size:12px; color:var(--mute); display:flex; flex-direction:column; gap:3px; }
+  pre.rules { white-space:pre-wrap; font:inherit; margin:0; line-height:1.55; }
+  .fields { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; margin:10px 0; }
+  .fields label { font-size:13px; color:var(--mute); display:flex; flex-direction:column; gap:4px; }
+  .bar { height:8px; background:var(--fill); border-radius:99px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--pink); border-radius:99px; }
+
+  @media (max-width:760px) {
+    #app:not([hidden]) { display:block; }
+    aside { position:fixed; inset:0 auto 0 0; z-index:30; width:86vw; max-width:320px; transform:translateX(-102%); transition:transform .25s ease; box-shadow:0 0 40px rgba(0,0,0,.2); }
+    aside.open { transform:none; }
+    main { padding:12px 16px 100px; }
+    .pagetitle { font-size:30px; }
+    .grid2 { grid-template-columns:1fr; } .hide-sm { display:none; }
+    .tabbar { display:flex; position:fixed; left:0; right:0; bottom:0; z-index:20; background:rgba(249,249,249,.92); backdrop-filter:saturate(180%) blur(20px); -webkit-backdrop-filter:saturate(180%) blur(20px); border-top:1px solid var(--line); padding:6px 4px calc(6px + env(safe-area-inset-bottom)); }
+    .tabbar button { flex:1; background:none; color:var(--mute); display:flex; flex-direction:column; align-items:center; gap:2px; font-size:10px; font-weight:500; padding:4px 0; position:relative; }
+    .tabbar button svg { width:25px; height:25px; }
+    .tabbar button.on { color:var(--pink); }
+    .tabbar .badge { position:absolute; top:0; left:calc(50% + 6px); margin:0; font-size:11px; padding:0 5px; min-width:18px; }
+  }
+  @media (prefers-reduced-motion: reduce) { aside { transition:none; } }
 </style>
 </head>
 <body>
@@ -84,14 +140,16 @@
 <div id="app" hidden>
   <aside id="side">
     <h1>Creator Dashboard</h1>
-    <select id="brand" aria-label="Brand"></select>
+    <select id="brand" aria-label="Brand" hidden></select>
+    <button id="ws" class="ws" aria-haspopup="dialog"><span id="wsName"></span><small id="wsClient"></small><span class="wschev">⌄</span></button>
     <nav id="tabs"></nav>
     <div class="who"><span id="me"></span><button id="setPw">Atur password</button><button id="logout">Keluar</button></div>
   </aside>
   <div class="content">
-    <div class="topbar"><button id="menuBtn" aria-label="Menu">☰ Menu</button><b id="topTitle"></b></div>
     <main id="view"></main>
   </div>
+  <nav class="tabbar" id="tabbar" aria-label="Menu utama"></nav>
+  <div id="sheet" class="sheetwrap" hidden><div class="sheet" role="dialog" aria-label="Pilih brand"></div></div>
 </div>
 
 <script type="module">
@@ -118,7 +176,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-const S = { me: null, brands: [], brand: null, tab: 'inbox', showSettings: false, stage: null, q: '', creators: [], content: {} };
+const S = { me: null, brands: [], brand: null, tab: 'today', counts: {}, showSettings: false, stage: null, q: '', creators: [], content: {} };
 const safeUrl = u => typeof u === 'string' && /^https:\/\//.test(u) ? u : null;
 const a = (u, t) => safeUrl(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, t) : (t || '—');
 
@@ -181,7 +239,7 @@ async function boot() {
   sel.replaceChildren(...Object.keys(groups).sort().map(g =>
     el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
   if (S.brand) sel.value = S.brand.slug;
-  sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; renderTabs(); load(); };
+  sel.onchange = () => { S.brand = S.brands.find(b => b.slug === sel.value); localStorageSet('brand', S.brand.slug); S.stage = null; S.counts = {}; S.creators = []; renderTabs(); load(); };
   renderTabs();
   load();
 }
@@ -189,29 +247,123 @@ function localStorageGet(k) { try { return localStorage.getItem('cd:' + k); } ca
 function localStorageSet(k, v) { try { localStorage.setItem('cd:' + k, v); } catch {} }
 db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') boot(); });
 
-// ---------- tabs ----------
+// ---------- navigation ----------
+const ICON = {
+  today: '<path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>',
+  inbox: '<path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v6H4v-6z"/>',
+  review: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>',
+  pipeline: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.7-3.3 3-5 5.5-5s4.8 1.7 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.2-.4 4.3.9 5 4"/>',
+  names: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  content: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  paid: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/>',
+  portfolio: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5h6v2"/>',
+  morning: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/>',
+  rules: '<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  products: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
+  templates: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 7l9 6 9-6"/>',
+  clients: '<path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+};
+const icon = k => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ''}</svg>`; return t.content.firstChild; };
 function tabs() {
   const owner = S.me?.role === 'owner';
   const g = [
-    ['Kerja harian', [['inbox', 'Inbox'], ['review', 'Review draft'], ['pipeline', 'Pipeline creator'], ['names', 'Nama perlu dicek']]],
-    ['Laporan', [['content', 'Laporan konten'], ['paid', 'Paid deal'], ...(owner ? [['portfolio', 'Portofolio']] : [])]],
+    ['', [['today', 'Hari ini'], ['inbox', 'Inbox'], ['review', 'Draft email'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
+    ['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]],
   ];
-  if (owner) g.push(['Khusus Stella', [['morning', 'Antrian Pagi']]]);
-  if (owner && S.showSettings) g.push(['Pengaturan ' + (S.brand?.name || ''), [['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]],
-    ['Semua klien', [['clients', 'Klien & brand']]]);
+  if (owner) g.push(['Keputusan Stella', [['morning', 'Persetujuan']]]);
+  if (owner && S.showSettings) g.push([`Pengaturan ${S.brand?.name || ''}`, [['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]]);
+  if (owner && ['clients', 'portfolio'].includes(S.tab)) g.push(['Semua klien', [['clients', 'Klien & brand'], ['portfolio', 'Portofolio']]]);
   return g;
 }
+const TITLES = () => Object.fromEntries(tabs().flatMap(([, items]) => items));
+function go(k) { S.tab = k; $('side').classList.remove('open'); renderTabs(); render(); window.scrollTo(0, 0); }
 function renderTabs() {
-  const label = Object.fromEntries(tabs().flatMap(([, items]) => items));
+  const c = S.counts || {};
+  const badge = k => c[k] ? el('span', { class: 'badge' }, String(c[k])) : '';
   $('tabs').replaceChildren(...tabs().map(([title, items]) => el('div', { class: 'navgroup' },
-    el('div', { class: 'navlabel' }, title),
-    ...items.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => { S.tab = k; $('side').classList.remove('open'); renderTabs(); render(); } }, l)))),
-    ...(S.me?.role === 'owner' ? [el('button', { class: 'tiny', style: 'border:0;background:none;color:var(--mute);text-align:left;padding:4px 10px',
-      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates', 'clients'].includes(S.tab)) { S.tab = 'inbox'; render(); } renderTabs(); } },
-      S.showSettings ? 'Sembunyikan pengaturan' : 'Tampilkan pengaturan')] : []));
-  $('topTitle').textContent = label[S.tab] || '';
+    title ? el('div', { class: 'navlabel' }, title) : '',
+    ...items.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))))),
+    ...(S.me?.role === 'owner' ? [el('div', { class: 'navgroup' }, el('button', {
+      onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
+      icon('gear'), S.showSettings ? 'Tutup pengaturan' : 'Pengaturan'))] : []));
+  renderWs();
+  const tb = [['today', 'Hari ini'], ['inbox', 'Inbox'], ['review', 'Draft'], ['pipeline', 'Creator']];
+  $('tabbar').replaceChildren(...tb.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))),
+    el('button', { class: tb.some(([k]) => k === S.tab) ? '' : 'on', onclick: () => $('side').classList.toggle('open') }, icon('more'), 'Lainnya'));
 }
-$('menuBtn').onclick = () => $('side').classList.toggle('open');
+document.addEventListener('click', e => { const sd = $('side'); if (sd.classList.contains('open') && !sd.contains(e.target) && !$('tabbar').contains(e.target)) sd.classList.remove('open'); });
+
+function renderWs() {
+  $('wsName').textContent = S.brand?.name || 'Pilih brand';
+  $('wsClient').textContent = S.brand?.client?.name ? 'Klien: ' + S.brand.client.name : '';
+}
+function pickBrand(slug) {
+  if (['clients', 'portfolio'].includes(S.tab)) S.tab = 'today';
+  const sel = $('brand'); sel.value = slug; sel.dispatchEvent(new Event('change'));
+  closeSheet();
+}
+function closeSheet() { $('sheet').hidden = true; }
+$('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+$('ws').onclick = () => {
+  const owner = S.me?.role === 'owner';
+  const q = el('input', { placeholder: 'Cari brand atau klien', 'aria-label': 'Cari brand' });
+  const list = el('div');
+  const draw = () => {
+    const t = q.value.toLowerCase(); const groups = {};
+    for (const b of S.brands) if (!t || (b.name + ' ' + (b.client?.name || '')).toLowerCase().includes(t)) (groups[b.client?.name || 'Lainnya'] ||= []).push(b);
+    list.replaceChildren(...Object.keys(groups).sort().flatMap(g => [el('div', { class: 'sechead' }, g),
+      el('div', { class: 'list' }, ...groups[g].map(b => el('button', { class: 'li' + (b.id === S.brand?.id ? ' cur' : ''), onclick: () => pickBrand(b.slug) },
+        el('span', { class: 'txt' }, b.name), b.id === S.brand?.id ? el('span', { style: 'color:var(--pink)' }, '✓') : el('span', { class: 'chev' }, '›'))))]),
+      ...(Object.keys(groups).length ? [] : [el('p', { class: 'empty' }, 'Tidak ada brand yang cocok.')]));
+  };
+  q.oninput = draw; draw();
+  $('sheet').firstChild.replaceChildren(el('h2', {}, 'Pilih brand'), S.brands.length > 6 ? q : '', list,
+    ...(owner ? [el('div', { class: 'sechead' }, 'Semua klien'), el('div', { class: 'list' },
+      el('button', { class: 'li', onclick: () => { closeSheet(); go('clients'); } }, el('span', { class: 'txt' }, 'Kelola klien & brand', el('small', {}, 'Tambah klien baru, atur brand')), el('span', { class: 'chev' }, '›')),
+      el('button', { class: 'li', onclick: () => { closeSheet(); go('portfolio'); } }, el('span', { class: 'txt' }, 'Portofolio', el('small', {}, 'Angka gabungan semua brand, aman untuk calon klien')), el('span', { class: 'chev' }, '›')))] : []));
+  $('sheet').hidden = false; if (S.brands.length > 6) q.focus();
+};
+
+async function loadCounts() {
+  if (!S.brand) return;
+  const n = async q => (await q).count || 0;
+  const head = t => db.from(t).select('id', { count: 'exact', head: true });
+  const [inbox, review, morning] = await Promise.all([
+    n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)),
+    n(head('drafts').eq('brand_id', S.brand.id).eq('status', 'review')),
+    S.me?.role === 'owner' ? n(head('approvals').eq('status', 'pending')) : 0]);
+  S.counts = { inbox, review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
+  renderTabs();
+  if (S.tab === 'today') $('view').replaceChildren(today());
+}
+
+// ---------- today (home) ----------
+function today() {
+  const c = S.counts || {};
+  const hour = new Date().getHours();
+  const hi = hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 19 ? 'Selamat sore' : 'Selamat malam';
+  const first = (S.me?.display_name || S.me?.email || '').split(/[ @]/)[0];
+  const row = (k, num, text, sub) => el('button', { class: 'li', onclick: () => go(k) },
+    el('span', { class: 'big', style: num ? '' : 'color:var(--mute2)' }, String(num)), el('span', { class: 'txt' }, text, el('small', {}, sub)), el('span', { class: 'chev' }, '›'));
+  const owner = S.me?.role === 'owner';
+  const total = (c.inbox || 0) + (c.review || 0) + (c.names || 0) + (owner ? c.morning || 0 : 0);
+  return el('div', {},
+    el('h1', { class: 'pagetitle' }, `${hi}${first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : ''}`),
+    el('p', { class: 'pagesub' }, total ? `${S.brand.name}: ada ${total} hal yang perlu dikerjakan.` : `${S.brand.name}: semua beres untuk saat ini.`),
+    el('div', { class: 'sechead' }, 'Perlu dikerjakan'),
+    el('div', { class: 'list' },
+      row('inbox', c.inbox || 0, 'Creator menunggu balasan', 'Dari inbox Saral yang dibaca terakhir'),
+      row('review', c.review || 0, 'Draft email siap dicek', 'Cek, salin, lalu kirim dari Saral'),
+      row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Supaya email tidak menyapa "Hi The"'),
+      ...(owner ? [row('morning', c.morning || 0, 'Menunggu keputusanmu', 'Janji di luar aturan, paid deal, komplain')] : [])),
+    el('div', { class: 'sechead' }, 'Creator ' + S.brand.name),
+    el('div', { class: 'list' },
+      row('pipeline', S.creators.length, 'Semua creator', 'Lihat per stage, cari nama atau IG'),
+      row('content', '', 'Konten mingguan', 'Story, post, dan repost per minggu')));
+}
 
 async function load() {
   if (!S.brand) { $('view').replaceChildren(el('div', { class: 'empty' }, 'Belum ada brand yang bisa kamu akses.')); return; }
@@ -235,11 +387,16 @@ async function load() {
       else if (r.kind === 'repost') m.repost++; else m.post++; }
     if (data.length < 1000) break;
   }
+  loadCounts();
   render();
 }
 
 function render() {
-  const v = $('view');
+  const v0 = $('view');
+  const title = S.tab === 'today' ? null : (TITLES()[S.tab] || '') + (['pipeline', 'content', 'paid', 'inbox', 'review', 'names'].includes(S.tab) && S.brand ? '' : '');
+  const v = { replaceChildren: (...n) => v0.replaceChildren(...(title ? [el('h1', { class: 'pagetitle' }, title)] : []), ...n) };
+  if (['today', 'inbox', 'review', 'names', 'morning'].includes(S.tab) && S.creators.length) loadCounts();
+  if (S.tab === 'today') return v0.replaceChildren(today());
   if (S.tab === 'pipeline') return v.replaceChildren(pipeline());
   if (S.tab === 'names') return v.replaceChildren(names());
   if (S.tab === 'review') return review().then(n => v.replaceChildren(n));
