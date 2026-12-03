@@ -43,6 +43,14 @@
   dl { display:grid; grid-template-columns:130px 1fr; gap:4px 10px; margin:0; }
   dt { color:var(--mute); }
   textarea { width:100%; min-height:160px; }
+  .tiny { font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); border-radius:8px; padding:4px 8px; font-size:12px; background:#fff; }
+  .chip.ok { border-color:#bfe3cc; background:#eef7f1; } .chip.no { border-color:#f3d9b0; background:#fff7ea; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  pre.rules { white-space:pre-wrap; font:inherit; margin:0; }
+  .fields { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:8px; margin:8px 0; }
+  .fields label { font-size:12px; color:var(--mute); display:flex; flex-direction:column; gap:3px; }
 </style>
 </head>
 <body>
@@ -93,7 +101,9 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-const S = { me: null, brands: [], brand: null, tab: 'pipeline', stage: null, q: '', creators: [] };
+const S = { me: null, brands: [], brand: null, tab: 'pipeline', stage: null, q: '', creators: [], content: {} };
+const safeUrl = u => typeof u === 'string' && /^https:\/\//.test(u) ? u : null;
+const a = (u, t) => safeUrl(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, t) : (t || '—');
 
 // ---------- auth ----------
 $('sendLink').onclick = async () => {
@@ -164,8 +174,9 @@ db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT
 
 // ---------- tabs ----------
 function tabs() {
-  const t = [['pipeline', 'Pipeline'], ['review', 'Review draft'], ['names', 'Nama perlu dicek']];
-  if (S.me?.role === 'owner') t.push(['morning', 'Antrian Pagi']);
+  const t = [['pipeline', 'Pipeline'], ['review', 'Review draft'], ['content', 'Laporan konten'], ['paid', 'Paid deal'],
+    ['products', 'Produk'], ['rules', 'Aturan program'], ['names', 'Nama perlu dicek']];
+  if (S.me?.role === 'owner') t.push(['morning', 'Antrian Pagi'], ['portfolio', 'Portofolio']);
   return t;
 }
 function renderTabs() {
@@ -179,13 +190,22 @@ async function load() {
   const all = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from('creators')
-      .select('id, code, name, first_name, instagram, email, status, order_status, delivered_at, products, saral_stage, sathi_status, last_contact, needs_name_fix, notes')
+      .select('id, code, name, first_name, instagram, email, status, order_status, delivered_at, products, saral_stage, sathi_status, last_contact, needs_name_fix, notes, story_status, story_watch_until, saral_profile_url')
       .eq('brand_id', S.brand.id).order('code').range(from, from + 999);
     if (error) { $('view').replaceChildren(el('div', { class: 'msg err' }, 'Gagal memuat data: ' + error.message)); return; }
     all.push(...data);
     if (data.length < 1000) break;
   }
   S.creators = all;
+  S.content = {};
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('content_checks').select('creator_id, kind, tagged').eq('brand_id', S.brand.id).range(from, from + 999);
+    if (error || !data) break;
+    for (const r of data) { const m = (S.content[r.creator_id] ||= { story: 0, untagged: 0, reshare: 0, post: 0, repost: 0 });
+      if (r.kind === 'story') { m.story++; if (!r.tagged) m.untagged++; } else if (r.kind === 'reshare') m.reshare++;
+      else if (r.kind === 'repost') m.repost++; else m.post++; }
+    if (data.length < 1000) break;
+  }
   render();
 }
 
@@ -195,6 +215,11 @@ function render() {
   if (S.tab === 'names') return v.replaceChildren(names());
   if (S.tab === 'review') return review().then(n => v.replaceChildren(n));
   if (S.tab === 'morning') return morning().then(n => v.replaceChildren(n));
+  if (S.tab === 'content') return contentReport().then(n => v.replaceChildren(n));
+  if (S.tab === 'paid') return paidDeals().then(n => v.replaceChildren(n));
+  if (S.tab === 'products') return products().then(n => v.replaceChildren(n));
+  if (S.tab === 'rules') return rules().then(n => v.replaceChildren(n));
+  if (S.tab === 'portfolio') return portfolio().then(n => v.replaceChildren(n));
 }
 
 // ---------- pipeline ----------
@@ -218,10 +243,10 @@ function pipeline() {
     const rows = S.creators.filter(c => (!S.stage || c.status === S.stage) &&
       (!q || [c.code, c.name, c.instagram, c.email].some(x => (x || '').toLowerCase().includes(q))));
     list.replaceChildren(rows.length ? el('table', {},
-      el('thead', {}, el('tr', {}, el('th', {}, 'ID'), el('th', {}, 'Nama'), el('th', { class: 'hide-sm' }, 'IG'), el('th', {}, 'Status'), el('th', { class: 'hide-sm' }, 'Order'), el('th', { class: 'hide-sm' }, 'Kontak terakhir'))),
+      el('thead', {}, el('tr', {}, el('th', {}, 'ID'), el('th', {}, 'Nama'), el('th', { class: 'hide-sm' }, 'IG'), el('th', {}, 'Status'), el('th', { class: 'hide-sm' }, 'Konten'), el('th', { class: 'hide-sm' }, 'Order'), el('th', { class: 'hide-sm' }, 'Kontak terakhir'))),
       el('tbody', {}, ...rows.slice(0, 300).map(c => el('tr', { class: 'click', onclick: () => detail(c) },
         el('td', {}, c.code), el('td', {}, c.name || '', c.needs_name_fix ? el('span', { class: 'pill flag', style: 'margin-left:6px' }, 'cek nama') : ''),
-        el('td', { class: 'hide-sm' }, c.instagram || ''), el('td', {}, el('span', { class: 'pill' }, label(c.status))),
+        el('td', { class: 'hide-sm' }, c.instagram || ''), el('td', {}, el('span', { class: 'pill' }, label(c.status))), el('td', { class: 'hide-sm tiny' }, contentLine(c.id)),
         el('td', { class: 'hide-sm' }, c.order_status || ''), el('td', { class: 'hide-sm' }, c.last_contact || ''))))) :
       el('div', { class: 'empty' }, 'Tidak ada creator yang cocok.'));
     if (rows.length > 300) list.append(el('p', { class: 'muted' }, `Menampilkan 300 dari ${rows.length}. Persempit dengan pencarian.`));
@@ -231,35 +256,217 @@ function pipeline() {
   return el('div', {}, box, list);
 }
 
+function contentLine(id) {
+  const m = S.content[id]; if (!m) return '';
+  return [m.story && `${m.story} story`, m.post && `${m.post} post`, m.repost && `${m.repost} repost`].filter(Boolean).join(' · ');
+}
+
 // ---------- creator detail ----------
 async function detail(c) {
-  const [{ data: orders }, { data: lines }, { data: drafts }] = await Promise.all([
+  const [{ data: orders }, { data: lines }, { data: drafts }, { data: items }, { data: paid }, { data: tpls }] = await Promise.all([
     db.from('orders').select('products, status, tracking_link, delivery_date').eq('creator_id', c.id),
     db.from('personalization').select('line, source, source_date').eq('creator_id', c.id).order('source_date', { ascending: false }),
     db.from('drafts').select('created_at, status, subject, template_code, source').eq('creator_id', c.id).order('created_at', { ascending: false }).limit(10),
+    db.from('content_checks').select('kind, posted_at, tagged, url').eq('creator_id', c.id).order('posted_at', { ascending: false }),
+    db.from('paid_deals').select('status, good_for_ads, notes, thread_url').eq('creator_id', c.id).maybeSingle(),
+    db.from('templates').select('code, label, subject, body').eq('brand_id', S.brand.id).eq('active', true).order('code'),
   ]);
-  const safeLink = u => u && /^https:\/\//.test(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, 'Buka tracking') : (u || '—');
+  const fmt = t => t ? new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const KIND = { story: 'Story', reshare: 'Reshare', post: 'Post', reel: 'Reel', repost: 'Repost @glootgirl' };
+  const chips = list => list.length ? el('div', { class: 'chips' }, ...list.map(i =>
+    el('span', { class: 'chip ' + (i.kind === 'story' ? (i.tagged ? 'ok' : 'no') : '') },
+      a(i.url, `${KIND[i.kind]} · ${fmt(i.posted_at)}`), i.kind === 'story' && !i.tagged ? ' (tanpa tag)' : ''))) : el('p', { class: 'muted' }, 'Belum ada.');
+  const it = items || [];
   $('view').replaceChildren(
     el('button', { onclick: () => render() }, '← Kembali'),
     el('div', { class: 'grid2', style: 'margin-top:12px' },
-      el('div', { class: 'card' }, el('h3', {}, `${c.code} · ${c.name || ''}`),
-        el('dl', {},
-          el('dt', {}, 'Nama sapaan'), el('dd', {}, c.first_name || el('span', { class: 'pill flag' }, 'belum ada')),
-          el('dt', {}, 'Instagram'), el('dd', {}, c.instagram || '—'),
-          el('dt', {}, 'Email'), el('dd', {}, c.email || '—'),
-          el('dt', {}, 'Status'), el('dd', {}, label(c.status)),
-          el('dt', {}, 'Stage Saral'), el('dd', {}, c.saral_stage || '—'),
-          el('dt', {}, 'Sathi'), el('dd', {}, c.sathi_status || '—'),
-          el('dt', {}, 'Produk'), el('dd', {}, c.products || '—'),
-          el('dt', {}, 'Delivered'), el('dd', {}, c.delivered_at || '—'),
-          el('dt', {}, 'Kontak terakhir'), el('dd', {}, c.last_contact || '—'))),
       el('div', {},
+        el('div', { class: 'card' }, el('h3', {}, `${c.code} · ${c.name || ''}`),
+          el('dl', {},
+            el('dt', {}, 'Nama sapaan'), el('dd', {}, c.first_name || el('span', { class: 'pill flag' }, 'belum ada')),
+            el('dt', {}, 'Instagram'), el('dd', {}, c.instagram ? a('https://www.instagram.com/' + c.instagram.replace(/^@/, '') + '/', c.instagram) : '—'),
+            el('dt', {}, 'Email'), el('dd', {}, c.email || '—'),
+            el('dt', {}, 'Status'), el('dd', {}, label(c.status)),
+            el('dt', {}, 'Stage Saral'), el('dd', {}, c.saral_stage || '—', c.saral_profile_url ? [' · ', a(c.saral_profile_url, 'Buka profil Saral')] : ''),
+            el('dt', {}, 'Sathi'), el('dd', {}, c.sathi_status || '—'),
+            el('dt', {}, 'Produk'), el('dd', {}, c.products || '—'),
+            el('dt', {}, 'Delivered'), el('dd', {}, c.delivered_at || '—'),
+            el('dt', {}, 'Pantau story'), el('dd', {}, c.story_status ? `${c.story_status}${c.story_watch_until ? ' (sampai ' + c.story_watch_until + ')' : ''}` : '—'),
+            el('dt', {}, 'Kontak terakhir'), el('dd', {}, c.last_contact || '—'))),
+        emailBuilder(c, orders || [], lines || [], tpls || [])),
+      el('div', {},
+        el('div', { class: 'card' }, el('h3', {}, 'Konten'),
+          el('p', { class: 'tiny muted' }, 'Hijau = story dengan tag. Oranye = story tanpa tag. Klik untuk membuka bukti.'),
+          el('b', {}, 'Story'), chips(it.filter(i => i.kind === 'story' || i.kind === 'reshare')),
+          el('b', {}, 'Post & reel'), chips(it.filter(i => i.kind === 'post' || i.kind === 'reel')),
+          el('b', {}, 'Repost oleh brand'), chips(it.filter(i => i.kind === 'repost'))),
+        paid ? el('div', { class: 'card' }, el('h3', {}, 'Paid deal'),
+          el('p', {}, `${paid.status || ''} · Cocok untuk ads: ${paid.good_for_ads || 'belum dinilai'}`),
+          paid.notes ? el('p', {}, paid.notes) : '', paid.thread_url ? a(paid.thread_url, 'Buka thread di Saral') : '') : '',
         el('div', { class: 'card' }, el('h3', {}, 'Order'),
-          ...(orders?.length ? orders.map(o => el('p', {}, `${o.products || ''} · ${o.status || ''} · `, safeLink(o.tracking_link))) : [el('p', { class: 'muted' }, 'Belum ada order.')])),
+          ...(orders?.length ? orders.map(o => el('p', {}, `${o.products || ''} · ${o.status || ''} · `, a(o.tracking_link, 'Buka tracking'))) : [el('p', { class: 'muted' }, 'Belum ada order.')])),
         el('div', { class: 'card' }, el('h3', {}, 'Kalimat personal'),
           ...(lines?.length ? lines.map(l => el('p', {}, l.line, el('br'), el('span', { class: 'muted' }, `${l.source || ''} ${l.source_date || ''}`))) : [el('p', { class: 'muted' }, 'Belum ada.')])),
         el('div', { class: 'card' }, el('h3', {}, 'Riwayat draft'),
-          ...(drafts?.length ? drafts.map(d => el('p', {}, `${d.created_at.slice(0, 10)} · ${d.subject || '(tanpa subjek)'} · `, el('span', { class: 'pill' }, d.status))) : [el('p', { class: 'muted' }, 'Belum ada draft.')])))));
+          ...(drafts?.length ? drafts.map(d => el('p', {}, `${d.created_at.slice(0, 10)} · ${d.template_code || ''} ${d.subject || '(tanpa subjek)'} · `, el('span', { class: 'pill' }, d.status))) : [el('p', { class: 'muted' }, 'Belum ada draft.')])))));
+}
+
+// ---------- email from template (no Claude, zero quota) ----------
+function emailBuilder(c, orders, lines, tpls) {
+  const box = el('div', { class: 'card' }, el('h3', {}, 'Buat email dari template'));
+  if (!tpls.length) { box.append(el('p', { class: 'muted' }, 'Belum ada template untuk brand ini.')); return box; }
+  const prods = (orders[0]?.products || c.products || '').split(',').map(x => x.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
+  const uniq = [...new Set(prods)];
+  const andList = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
+  const set = S.brand.settings || {};
+  const F = {
+    name: c.first_name || 'lovely', products: andList(uniq) || 'your Gloot goodies', first_product: uniq[0] || 'Gloot',
+    personal_line: lines[0]?.line || '', ideas_link: set.ideas_link || '', idea: '', sales: '', commission: '', sales_left: '', their_subject: '',
+  };
+  const sel = el('select', {}, ...tpls.map(t => el('option', { value: t.code }, `${t.code} · ${t.label}`)));
+  const fieldsBox = el('div', { class: 'fields' });
+  const subj = el('input', { style: 'width:100%' });
+  const body = el('textarea', {});
+  const warn = el('div');
+  const inputs = {};
+  const fill = (txt, t) => (txt || '').replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    if (k === 'sale_or_sales') { const n = Number(F[t === 'T7' ? 'sales_left' : 'sales']); return n === 1 ? 'sale' : 'sales'; }
+    return F[k] ?? '';
+  }).replace(/\n{3,}/g, '\n\n');
+  const draw = () => {
+    const t = tpls.find(x => x.code === sel.value);
+    const keys = [...new Set([...(t.subject + t.body).matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]))].filter(k => k !== 'sale_or_sales');
+    fieldsBox.replaceChildren(...keys.map(k => {
+      inputs[k] ||= el('input', { value: F[k] });
+      inputs[k].oninput = () => { F[k] = inputs[k].value; draw(); };
+      return el('label', {}, k, inputs[k]);
+    }));
+    subj.value = fill(t.subject, t.code); body.value = fill(t.body, t.code);
+    const empty = keys.filter(k => !String(F[k] || '').trim());
+    warn.replaceChildren(...[
+      !c.first_name || c.needs_name_fix ? el('div', { class: 'msg err' }, 'Nama sapaan belum pasti. Cek dulu di tab "Nama perlu dicek".') : '',
+      empty.length ? el('div', { class: 'msg err' }, 'Masih kosong: ' + empty.join(', ') + '. Isi sebelum dikirim.') : '']);
+  };
+  sel.onchange = draw;
+  const msg = el('span', { class: 'muted tiny' });
+  const save = el('button', { class: 'primary', onclick: async () => {
+    save.disabled = true;
+    const { error } = await db.from('drafts').insert({ brand_id: S.brand.id, creator_id: c.id, stage: c.status, template_code: sel.value,
+      source: 'template', subject: subj.value, body: body.value });
+    save.disabled = false;
+    msg.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan di Review draft.';
+    if (!error) log('draft_from_template', c.code, { template: sel.value });
+  } }, 'Simpan ke Review draft');
+  box.append(el('label', { class: 'tiny muted' }, 'Template'), sel, fieldsBox, el('label', { class: 'tiny muted' }, 'Subjek'), subj, body, warn,
+    el('div', { class: 'row', style: 'margin-top:8px' },
+      el('button', { onclick: () => navigator.clipboard.writeText(subj.value) }, 'Copy subjek'),
+      el('button', { onclick: () => navigator.clipboard.writeText(body.value) }, 'Copy isi'), save, msg));
+  draw();
+  return box;
+}
+
+// ---------- weekly content report ----------
+async function contentReport() {
+  const { data } = await db.from('content_weekly').select('week_label, week_start, metrics').eq('brand_id', S.brand.id).order('week_start', { ascending: false });
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada laporan konten untuk brand ini.');
+  const cols = ['Stories live', 'Tagged', 'Not tagged', 'Creators who posted (stories)', 'Glootgirl reposts', 'Reshares (not counted)',
+    'Feed posts', 'Feed posts tagged', 'Reels/videos', 'Creators who posted (feed)', 'Creators who posted (total)'];
+  const ID = { 'Stories live': 'Story live', 'Tagged': 'Dengan tag', 'Not tagged': 'Tanpa tag', 'Creators who posted (stories)': 'Creator posting story',
+    'Glootgirl reposts': 'Repost brand', 'Reshares (not counted)': 'Reshare (tidak dihitung)', 'Feed posts': 'Feed post', 'Feed posts tagged': 'Feed post dengan tag',
+    'Reels/videos': 'Reel/video', 'Creators who posted (feed)': 'Creator posting feed', 'Creators who posted (total)': 'Creator posting (total)' };
+  const total = Object.fromEntries(cols.map(k => [k, data.reduce((s, r) => s + (r.metrics[k] || 0), 0)]));
+  const tsv = ['Minggu\t' + cols.join('\t'), ...data.map(r => r.week_label + '\t' + cols.map(k => r.metrics[k] ?? '').join('\t'))].join('\n');
+  return el('div', { class: 'card' },
+    el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, `Laporan konten mingguan ${S.brand.name} (Jumat–Kamis)`),
+      el('button', { onclick: () => navigator.clipboard.writeText(tsv) }, 'Copy tabel (untuk Sheets/Notion)')),
+    el('p', { class: 'tiny muted' }, 'Angka aktual yang tercatat. Kolom "Creator posting" per minggu tidak dijumlahkan karena creator yang sama bisa posting di beberapa minggu.'),
+    el('div', { style: 'overflow-x:auto' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Minggu'), ...cols.map(k => el('th', { class: 'num' }, ID[k])))),
+      el('tbody', {}, ...data.map(r => el('tr', {}, el('td', {}, r.week_label), ...cols.map(k => el('td', { class: 'num' }, String(r.metrics[k] ?? '—'))))),
+        el('tr', {}, el('td', {}, el('b', {}, 'Total kumulatif')), ...cols.map(k => el('td', { class: 'num' }, k.startsWith('Creators') ? '—' : el('b', {}, String(total[k])))))))));
+}
+
+// ---------- paid deals ----------
+async function paidDeals() {
+  const { data, error } = await db.from('paid_deals').select('id, creator_id, status, good_for_ads, notes, thread_url').eq('brand_id', S.brand.id);
+  if (error) return el('div', { class: 'msg err' }, 'Gagal memuat: ' + error.message);
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada daftar paid deal untuk brand ini.');
+  const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
+  let f = 'all';
+  const wrap = el('div');
+  const draw = () => {
+    const rows = data.filter(d => f === 'all' || (f === 'none' ? !d.good_for_ads : d.good_for_ads === f))
+      .sort((x, y) => (byId[x.creator_id]?.code || '').localeCompare(byId[y.creator_id]?.code || ''));
+    const btn = (k, l) => el('button', { class: f === k ? 'primary' : '', onclick: () => { f = k; draw(); } }, `${l} (${data.filter(d => k === 'all' || (k === 'none' ? !d.good_for_ads : d.good_for_ads === k)).length})`);
+    wrap.replaceChildren(el('div', { class: 'card' },
+      el('div', { class: 'row' }, btn('all', 'Semua'), btn('Good', 'Cocok untuk ads'), btn('Not good', 'Tidak cocok'), btn('none', 'Belum dinilai')),
+      el('div', { style: 'overflow-x:auto;margin-top:10px' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'ID'), el('th', {}, 'Nama'), el('th', {}, 'Status'), el('th', {}, 'Cocok untuk ads?'), el('th', {}, 'Catatan'), el('th', {}, ''))),
+        el('tbody', {}, ...rows.map(d => {
+          const c = byId[d.creator_id] || {};
+          const good = el('select', {}, ...[['', 'Belum dinilai'], ['Good', 'Cocok'], ['Not good', 'Tidak cocok']].map(([v, l]) => el('option', { value: v }, l)));
+          good.value = d.good_for_ads || '';
+          const note = el('input', { value: d.notes || '', placeholder: 'Kenapa?' });
+          const save = el('button', { onclick: async () => {
+            save.disabled = true;
+            const patch = { good_for_ads: good.value || null, notes: note.value || null, updated_at: new Date().toISOString() };
+            const { error } = await db.from('paid_deals').update(patch).eq('id', d.id);
+            save.disabled = false;
+            if (error) return alert('Gagal: ' + error.message);
+            Object.assign(d, patch); log('paid_rate', c.code, patch); draw();
+          } }, 'Simpan');
+          return el('tr', {}, el('td', {}, c.code || ''), el('td', {}, el('a', { href: '#', onclick: e => { e.preventDefault(); detail(c); } }, c.name || ''), el('br'), el('span', { class: 'muted tiny' }, c.instagram || '')),
+            el('td', {}, d.status || ''), el('td', {}, good), el('td', {}, note), el('td', {}, save, ' ', d.thread_url ? a(d.thread_url, 'Thread') : ''));
+        }))))));
+  };
+  draw();
+  return wrap;
+}
+
+// ---------- products ----------
+async function products() {
+  const { data } = await db.from('products').select('name, url, price, niches, hero, active').eq('brand_id', S.brand.id).order('hero', { ascending: false }).order('name');
+  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada daftar produk untuk brand ini.');
+  const cur = S.brand.currency === 'ZAR' ? 'R' : (S.brand.currency || '') + ' ';
+  const q = el('input', { placeholder: 'Cari produk atau niche…' });
+  const body = el('tbody');
+  const draw = () => {
+    const t = q.value.toLowerCase();
+    body.replaceChildren(...data.filter(p => !t || (p.name + ' ' + (p.niches || []).join(' ')).toLowerCase().includes(t)).map(p =>
+      el('tr', {}, el('td', {}, a(p.url, p.name), p.hero ? el('span', { class: 'pill', style: 'margin-left:6px' }, 'hero') : ''),
+        el('td', { class: 'tiny' }, (p.niches || []).join(', ')), el('td', { class: 'num' }, p.price != null ? cur + p.price : '—'))));
+  };
+  q.oninput = draw; draw();
+  return el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, `Produk ${S.brand.name} (${data.length})`), q),
+    el('p', { class: 'tiny muted' }, 'Paket gifting: total nilai sekitar R500–800. "Hero" = produk utama yang ditawarkan duluan.'),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Produk'), el('th', {}, 'Niche'), el('th', { class: 'num' }, 'Harga'))), body));
+}
+
+// ---------- program rules ----------
+async function rules() {
+  const { data } = await db.from('program_rules').select('content_md, updated_at').eq('brand_id', S.brand.id).maybeSingle();
+  const owner = S.me?.role === 'owner';
+  const box = el('div', { class: 'card' }, el('h3', {}, `Aturan program ${S.brand.name}`),
+    el('p', { class: 'tiny muted' }, 'Sumber satu-satunya untuk apa yang boleh dijanjikan ke creator.' + (owner ? ' Hanya kamu (owner) yang bisa mengubah.' : ' Hanya Stella yang bisa mengubah.')));
+  if (!data) { box.append(el('p', { class: 'muted' }, 'Belum ada aturan untuk brand ini.')); return box; }
+  const view = el('pre', { class: 'rules' }, data.content_md);
+  box.append(el('p', { class: 'tiny muted' }, 'Terakhir diubah: ' + new Date(data.updated_at).toLocaleString('id-ID')), view);
+  if (owner) {
+    const edit = el('button', { onclick: () => {
+      const ta = el('textarea', { style: 'min-height:420px' }); ta.value = data.content_md;
+      const save = el('button', { class: 'primary', onclick: async () => {
+        save.disabled = true;
+        const { data: { user } } = await db.auth.getUser();
+        const { error } = await db.from('program_rules').update({ content_md: ta.value, updated_at: new Date().toISOString(), updated_by: user.id }).eq('brand_id', S.brand.id);
+        save.disabled = false;
+        if (error) return alert('Gagal: ' + error.message);
+        log('edit_rules', S.brand.slug, {}); render();
+      } }, 'Simpan aturan');
+      view.replaceWith(ta); edit.replaceWith(el('div', { class: 'row', style: 'margin-top:8px' }, save, el('button', { onclick: () => render() }, 'Batal')));
+    } }, 'Ubah aturan');
+    box.append(el('div', { style: 'margin-top:8px' }, edit));
+  }
+  return box;
 }
 
 // ---------- names to fix ----------
@@ -332,6 +539,52 @@ async function morning() {
       el('p', {}, a.summary),
       el('div', { class: 'row' }, note, el('button', { class: 'primary', onclick: () => decide('approved') }, 'Setujui'), el('button', { onclick: () => decide('rejected') }, 'Tolak')));
   }));
+}
+
+// ---------- portfolio (owner only; aggregates only, no personal data) ----------
+const GIFTED = new Set(['delivered', 'followup_1', 'followup_2', 'followup_3', 'posted', 'affiliate_invited', 'affiliate_active', 'dormant']);
+async function portfolio() {
+  const out = [];
+  for (const b of S.brands) {
+    const cnt = async (t, f = q => q) => { const { count } = await f(db.from(t).select('id', { count: 'exact', head: true }).eq('brand_id', b.id)); return count || 0; };
+    const st = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from('creators').select('status, sathi_status').eq('brand_id', b.id).range(from, from + 999);
+      if (!data) break; st.push(...data); if (data.length < 1000) break;
+    }
+    if (!st.length) continue;
+    const cc = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from('content_checks').select('creator_id, kind, tagged').eq('brand_id', b.id).range(from, from + 999);
+      if (!data) break; cc.push(...data); if (data.length < 1000) break;
+    }
+    const gifted = st.filter(c => GIFTED.has(c.status)).length;
+    const posters = new Set(cc.filter(x => x.kind !== 'repost').map(x => x.creator_id)).size;
+    const stories = cc.filter(x => x.kind === 'story').length;
+    const tagged = cc.filter(x => x.kind === 'story' && x.tagged).length;
+    const feed = cc.filter(x => x.kind === 'post' || x.kind === 'reel').length;
+    const reels = cc.filter(x => x.kind === 'reel').length;
+    const affiliates = st.filter(c => c.status === 'affiliate_active' || /active/i.test(c.sathi_status || '')).length;
+    const { data: w } = await db.from('content_weekly').select('week_start').eq('brand_id', b.id).order('week_start');
+    out.push({ b, reached: st.length, gifted, posters, stories, tagged, feed, reels, reposts: cc.filter(x => x.kind === 'repost').length, affiliates,
+      from: w?.length ? w.map(x => x.week_start).sort()[0] : null, to: w?.length ? w.map(x => x.week_start).sort().at(-1) : null, paid: await cnt('paid_deals') });
+  }
+  if (!out.length) return el('div', { class: 'card empty' }, 'Belum ada data.');
+  const pct = (x, y) => y ? Math.round(100 * x / y) + '%' : '—';
+  const n = x => x.toLocaleString('id-ID');
+  const rows = out.map(r => [
+    ['Creator dihubungi', n(r.reached)], ['Creator menerima produk', n(r.gifted)], ['Creator yang posting', `${n(r.posters)} (${pct(r.posters, r.gifted)} dari penerima)`],
+    ['Story', `${n(r.stories)} (${pct(r.tagged, r.stories)} dengan tag brand)`], ['Feed post & reel', `${n(r.feed)} (${n(r.reels)} reel)`],
+    ['Konten di-repost brand', n(r.reposts)], ['Affiliate aktif', n(r.affiliates)], ['Kandidat paid partnership', n(r.paid)],
+    ['Revenue affiliate', 'menyusul setelah Sathi tersambung']]);
+  const text = out.map((r, i) => `${r.b.name}${r.from ? ` (${r.from} s/d ${r.to})` : ''}\n` + rows[i].map(([k, v]) => `- ${k}: ${v}`).join('\n')).join('\n\n');
+  return el('div', {},
+    el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', {}, 'Portofolio performa'),
+      el('button', { onclick: () => navigator.clipboard.writeText(text) }, 'Copy ringkasan')),
+      el('p', { class: 'tiny muted' }, 'Hanya angka gabungan. Tidak ada nama, IG, email, atau link konten creator, jadi aman untuk calon klien. Cek dulu apakah nama brand boleh disebut.')),
+    ...out.map((r, i) => el('div', { class: 'card' }, el('h3', {}, `${r.b.client?.name ? r.b.client.name + ' · ' : ''}${r.b.name}`),
+      r.from ? el('p', { class: 'tiny muted' }, `Periode laporan mingguan: minggu ${r.from} s/d minggu ${r.to}`) : '',
+      el('dl', {}, ...rows[i].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))));
 }
 
 async function log(action, target, detail) {
