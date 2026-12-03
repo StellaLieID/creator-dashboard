@@ -114,7 +114,8 @@
   .kpi .val { font-size:30px; font-weight:700; letter-spacing:-.03em; margin:2px 0 8px; font-variant-numeric:tabular-nums; }
   .kpi .val small { font-size:15px; font-weight:500; color:var(--mute); letter-spacing:0; }
   .kpi .bar { height:10px; } .kpi .note { font-size:12px; color:var(--mute); margin-top:6px; }
-  .chartcard { background:var(--card); border-radius:14px; padding:16px 18px; margin-bottom:22px; position:relative; }
+  .chartcard { background:var(--card); border-radius:14px; padding:12px 18px 8px; margin-bottom:22px; position:relative; }
+  .chartcard svg { display:block; max-height:180px; }
   .legend { display:flex; gap:16px; font-size:13px; color:var(--mute); } .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
   .tip { position:absolute; pointer-events:none; background:#fff; border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.15); padding:8px 10px; font-size:13px; white-space:nowrap; }
   .chartcard svg text { font-size:11px; fill:rgba(60,60,67,.6); }
@@ -421,7 +422,7 @@ function kpiBlock() {
         pts.push({ key: i, label: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' }), t: targetFor('outreach', i), a: actualFor('outreach', i) }); }
     }
     const fv = mode === 'revenue' ? money : n => Math.round(n).toLocaleString('id-ID');
-    const W = window.innerWidth < 760 ? 380 : 720, H = window.innerWidth < 760 ? 220 : 240, L = 48, R = 8, T = 18, B = 30;
+    const W = window.innerWidth < 760 ? 380 : 900, H = window.innerWidth < 760 ? 170 : 150, L = 48, R = 8, T = 16, B = 24;
     const raw = Math.max(1, ...pts.flatMap(p => [p.t || 0, p.a || 0])) * 1.1 / 4;
     const mag = 10 ** Math.floor(Math.log10(raw)); const stp = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw);
     const max = stp * 4;
