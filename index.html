@@ -269,7 +269,7 @@ const icon = k => { const t = document.createElement('template'); t.innerHTML = 
 function tabs() {
   const owner = S.me?.role === 'owner';
   const g = [
-    ['', [['today', 'Hari ini'], ['inbox', 'Inbox'], ['review', 'Draft email'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
+    ['', [['today', 'Hari ini'], ['inbox', 'Antrian balasan'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
     ['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]],
   ];
   if (owner) g.push(['Keputusan Stella', [['morning', 'Persetujuan']]]);
@@ -289,7 +289,7 @@ function renderTabs() {
       onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
       icon('gear'), S.showSettings ? 'Tutup pengaturan' : 'Pengaturan'))] : []));
   renderWs();
-  const tb = [['today', 'Hari ini'], ['inbox', 'Inbox'], ['review', 'Draft'], ['pipeline', 'Creator']];
+  const tb = [['today', 'Hari ini'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']];
   $('tabbar').replaceChildren(...tb.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))),
     el('button', { class: tb.some(([k]) => k === S.tab) ? '' : 'on', onclick: () => $('side').classList.toggle('open') }, icon('more'), 'Lainnya'));
 }
@@ -335,7 +335,7 @@ async function loadCounts() {
     n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)),
     n(head('drafts').eq('brand_id', S.brand.id).eq('status', 'review')),
     S.me?.role === 'owner' ? n(head('approvals').eq('status', 'pending')) : 0]);
-  S.counts = { inbox, review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
+  S.counts = { inbox: inbox + review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
   renderTabs();
   if (S.tab === 'today') $('view').replaceChildren(today());
 }
@@ -349,14 +349,13 @@ function today() {
   const row = (k, num, text, sub) => el('button', { class: 'li', onclick: () => go(k) },
     el('span', { class: 'big', style: num ? '' : 'color:var(--mute2)' }, String(num)), el('span', { class: 'txt' }, text, el('small', {}, sub)), el('span', { class: 'chev' }, '›'));
   const owner = S.me?.role === 'owner';
-  const total = (c.inbox || 0) + (c.review || 0) + (c.names || 0) + (owner ? c.morning || 0 : 0);
+  const total = (c.inbox || 0) + (c.names || 0) + (owner ? c.morning || 0 : 0);
   return el('div', {},
     el('h1', { class: 'pagetitle' }, `${hi}${first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : ''}`),
     el('p', { class: 'pagesub' }, total ? `${S.brand.name}: ada ${total} hal yang perlu dikerjakan.` : `${S.brand.name}: semua beres untuk saat ini.`),
     el('div', { class: 'sechead' }, 'Perlu dikerjakan'),
     el('div', { class: 'list' },
-      row('inbox', c.inbox || 0, 'Creator menunggu balasan', 'Dari inbox Saral yang dibaca terakhir'),
-      row('review', c.review || 0, 'Draft email siap dicek', 'Cek, salin, lalu kirim dari Saral'),
+      row('inbox', c.inbox || 0, 'Antrian balasan', 'Creator yang menunggu balasan dan draft yang siap dicek'),
       row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Supaya email tidak menyapa "Hi The"'),
       ...(owner ? [row('morning', c.morning || 0, 'Menunggu keputusanmu', 'Janji di luar aturan, paid deal, komplain')] : [])),
     el('div', { class: 'sechead' }, 'Creator ' + S.brand.name),
@@ -395,7 +394,7 @@ function render() {
   const v0 = $('view');
   const title = S.tab === 'today' ? null : (TITLES()[S.tab] || '') + (['pipeline', 'content', 'paid', 'inbox', 'review', 'names'].includes(S.tab) && S.brand ? '' : '');
   const v = { replaceChildren: (...n) => v0.replaceChildren(...(title ? [el('h1', { class: 'pagetitle' }, title)] : []), ...n) };
-  if (['today', 'inbox', 'review', 'names', 'morning'].includes(S.tab) && S.creators.length) loadCounts();
+  if (['today', 'inbox', 'names', 'morning'].includes(S.tab) && S.creators.length) loadCounts();
   if (S.tab === 'today') return v0.replaceChildren(today());
   if (S.tab === 'pipeline') return v.replaceChildren(pipeline());
   if (S.tab === 'names') return v.replaceChildren(names());
@@ -543,9 +542,9 @@ function emailBuilder(c, orders, lines, tpls) {
     const { error } = await db.from('drafts').insert({ brand_id: S.brand.id, creator_id: c.id, stage: c.status, template_code: sel.value,
       source: 'template', subject: subj.value, body: body.value });
     save.disabled = false;
-    msg.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan di Review draft.';
+    msg.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan di Antrian balasan.';
     if (!error) log('draft_from_template', c.code, { template: sel.value });
-  } }, 'Simpan ke Review draft');
+  } }, 'Simpan ke Antrian balasan');
   box.append(el('label', { class: 'tiny muted' }, 'Template'), sel, fieldsBox, el('label', { class: 'tiny muted' }, 'Subjek'), subj, body, warn,
     el('div', { class: 'row', style: 'margin-top:8px' },
       el('button', { onclick: () => navigator.clipboard.writeText(subj.value) }, 'Copy subjek'),
@@ -938,54 +937,97 @@ async function portfolio() {
       el('dl', {}, ...rows[i].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))));
 }
 
-// ---------- inbox (snapshot read from Saral by the engine; read-only) ----------
+// ---------- reply queue: Saral inbox + suggested drafts in one place ----------
 async function inbox() {
-  const { data, error } = await db.from('inbox_threads').select('id, email, creator_id, wrote_last, her_latest, unread, threads, read_at, handled_at')
-    .eq('brand_id', S.brand.id).order('her_latest', { ascending: false });
-  if (error) return el('div', { class: 'msg err' }, 'Gagal memuat inbox: ' + error.message);
-  if (!data?.length) return el('div', { class: 'card empty' }, 'Belum ada data inbox. Inbox dibaca dari Saral oleh engine.');
+  const [{ data: rows, error }, { data: drafts }, { data: jobs }] = await Promise.all([
+    db.from('inbox_threads').select('id, email, creator_id, wrote_last, her_latest, unread, threads, read_at, handled_at').eq('brand_id', S.brand.id).order('her_latest', { ascending: false }),
+    db.from('drafts').select('id, creator_id, subject, body, edited_body, status, source, template_code, flag_reason, created_at').eq('brand_id', S.brand.id).in('status', ['review', 'needs_stella']).order('created_at', { ascending: false }),
+    db.from('jobs').select('id, status, created_at').eq('brand_id', S.brand.id).eq('kind', 'write_drafts').in('status', ['queued', 'running']).limit(1)]);
+  if (error) return el('div', { class: 'msg err' }, 'Antrian tidak bisa dimuat: ' + error.message);
   const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
-  let mode = 'waiting';
-  const wrap = el('div');
+  const draftOf = {}; for (const d of drafts || []) draftOf[d.creator_id] ||= d;
+  const items = (rows || []).map(r => ({ r, c: byId[r.creator_id], d: draftOf[r.creator_id] }));
+  for (const d of drafts || []) if (!items.some(i => i.r.creator_id === d.creator_id)) items.push({ r: null, c: byId[d.creator_id], d });
+  const needsReply = i => i.r && i.r.wrote_last && !i.r.handled_at;
+  const groups = {
+    reply: items.filter(i => needsReply(i) && !i.d),
+    ready: items.filter(i => i.d && i.d.status === 'review'),
+    stella: items.filter(i => i.d && i.d.status === 'needs_stella'),
+  };
+  let mode = groups.ready.length ? 'ready' : groups.reply.length ? 'reply' : groups.stella.length ? 'stella' : 'all';
   const fmt = t => t ? new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-  const lastRead = data.map(r => r.read_at).sort().at(-1);
+  const lastRead = (rows || []).map(r => r.read_at).sort().at(-1);
+  const pending = jobs?.[0];
+  const wrap = el('div');
+  const askClaude = async btn => {
+    btn.disabled = true;
+    const { data: { user } } = await db.auth.getUser();
+    const { error } = await db.from('jobs').insert({ brand_id: S.brand.id, kind: 'write_drafts', requested_by: user.id });
+    if (error) { btn.disabled = false; return alert('Permintaan tidak terkirim: ' + error.message); }
+    log('ask_drafts', S.brand.slug, {}); render();
+  };
+  const card = ({ r, c, d }) => {
+    const msgs = (r?.threads || []).flatMap(t => (t.messages || []).map(m => ({ ...m, subject: t.subject }))).sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+    const last = [...msgs].reverse().find(m => !m.ours);
+    const lastThread = (r?.threads || []).at(-1);
+    const conv = el('div', { hidden: '' }, ...msgs.map(m => el('div', { style: `margin:8px 0;padding:10px 12px;border-radius:14px;max-width:85%;${m.ours ? 'margin-left:auto;background:#E9F2FF' : 'background:var(--fill)'}` },
+      el('div', { class: 'tiny muted' }, `${m.ours ? 'Kita' : 'Creator'}, ${fmt(m.date)}`), el('div', { style: 'white-space:pre-wrap' }, m.text || '(kosong)'))));
+    const markHandled = async () => { if (r) await db.from('inbox_threads').update({ handled_at: new Date().toISOString() }).eq('id', r.id); };
+    let draftBox;
+    if (d) {
+      const ta = el('textarea', {}); ta.value = d.edited_body || d.body;
+      const set = async (status, extra = {}) => {
+        const { error } = await db.from('drafts').update({ status, edited_body: ta.value !== d.body ? ta.value : null, reviewed_at: new Date().toISOString(), ...extra }).eq('id', d.id);
+        if (error) return alert('Tidak tersimpan: ' + error.message);
+        if (status === 'sent') await markHandled();
+        log('draft_' + status, c?.code || r?.email, {}); render();
+      };
+      draftBox = el('div', { style: 'margin-top:12px' },
+        el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:6px' }, el('b', {}, 'Saran draft'),
+          el('span', { class: 'pill' }, d.template_code ? 'Template ' + d.template_code : d.source === 'claude' ? 'Ditulis Claude' : 'Manual')),
+        d.flag_reason ? el('div', { class: 'msg', style: 'background:var(--amberbg);color:#8A4B00;margin:0 0 8px' }, d.flag_reason) : '',
+        d.subject ? el('p', { class: 'tiny', style: 'margin:0 0 6px' }, 'Subjek: ', d.subject) : '', ta,
+        el('div', { class: 'row', style: 'margin-top:10px' },
+          el('button', { onclick: e => { navigator.clipboard.writeText(ta.value); e.target.textContent = 'Tersalin'; } }, 'Salin draft'),
+          lastThread ? el('a', { href: 'https://app.getsaral.com/dashboard/inbox?threadId=' + encodeURIComponent(lastThread.thread_id), target: '_blank', rel: 'noopener' }, el('button', {}, 'Buka di Saral')) : '',
+          d.status === 'review' ? el('button', { class: 'primary', onclick: () => set('sent', { sent_at: new Date().toISOString() }) }, 'Sudah dikirim') : el('span', { class: 'pill flag' }, 'Menunggu keputusan Stella'),
+          d.status === 'review' ? el('button', { onclick: async () => {
+            const why = prompt('Apa yang perlu diputuskan Stella?'); if (!why) return;
+            const { data: { user } } = await db.auth.getUser();
+            await db.from('approvals').insert({ brand_id: S.brand.id, creator_id: d.creator_id, kind: 'promise', summary: `${c?.code || ''} ${c?.name || ''}: ${why}`, payload: { draft_id: d.id }, requested_by: user.id });
+            set('needs_stella', { flag_reason: why });
+          } }, 'Tanya Stella') : '',
+          el('button', { onclick: () => set('skipped') }, 'Buang draft')));
+    } else if (r && needsReply({ r })) {
+      draftBox = el('div', { class: 'row', style: 'margin-top:12px' },
+        el('span', { class: 'muted tiny', style: 'flex:1' }, pending ? 'Claude sedang menyiapkan draft untuk antrian ini.' : 'Belum ada saran draft.'),
+        c ? el('button', { onclick: () => detail(c) }, 'Tulis dari template') : '',
+        pending ? '' : el('button', { class: 'primary', onclick: e => askClaude(e.target) }, 'Minta draft'),
+        el('button', { onclick: async () => { await markHandled(); log('inbox_handled', c?.code || r.email, {}); render(); } }, 'Sudah dibalas'));
+    }
+    return el('div', { class: 'card' },
+      el('div', { class: 'row', style: 'justify-content:space-between' },
+        el('div', {}, el('b', {}, c ? `${c.name || r?.email} ` : r?.email || ''), c ? el('span', { class: 'muted tiny' }, c.code) : el('span', { class: 'pill flag' }, 'belum ada di daftar creator')),
+        el('span', { class: 'muted tiny' }, [lastThread?.stage, r?.her_latest ? 'pesan ' + fmt(r.her_latest) : '', r?.unread ? 'belum dibuka' : ''].filter(Boolean).join(', '))),
+      last ? el('p', { style: 'white-space:pre-wrap;margin:10px 0 4px;padding-left:12px;border-left:3px solid var(--pink)' }, (last.text || '').slice(0, 700)) : '',
+      msgs.length ? el('button', { style: 'background:none;padding:4px 0', onclick: e => { conv.hidden = !conv.hidden; e.target.textContent = conv.hidden ? `Lihat percakapan (${msgs.length} pesan)` : 'Tutup percakapan'; } }, `Lihat percakapan (${msgs.length} pesan)`) : '',
+      conv, draftBox || (r?.handled_at ? el('p', { class: 'tiny muted' }, 'Sudah dibalas ' + fmt(r.handled_at)) : r && !r.wrote_last ? el('p', { class: 'tiny muted' }, 'Kita yang terakhir membalas.') : ''));
+  };
+  const LABEL = { reply: 'Perlu dibalas, belum ada draft', ready: 'Draft siap dicek', stella: 'Menunggu keputusan Stella', all: 'Semua percakapan' };
   const draw = () => {
-    const rows = data.filter(r => mode === 'all' || (r.wrote_last && !r.handled_at));
-    const waiting = data.filter(r => r.wrote_last && !r.handled_at).length;
+    const list = mode === 'all' ? items : groups[mode];
+    const row = (k, n, sub) => el('button', { class: 'li' + (mode === k ? ' cur' : ''), onclick: () => { mode = k; draw(); } },
+      el('span', { class: 'big', style: n ? '' : 'color:var(--mute2)' }, String(n)), el('span', { class: 'txt' }, LABEL[k], el('small', {}, sub)), el('span', { class: 'chev' }, '›'));
     wrap.replaceChildren(
-      el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between' },
-        el('div', { class: 'row' },
-          el('button', { class: mode === 'waiting' ? 'primary' : '', onclick: () => { mode = 'waiting'; draw(); } }, `Menunggu balasan (${waiting})`),
-          el('button', { class: mode === 'all' ? 'primary' : '', onclick: () => { mode = 'all'; draw(); } }, `Semua (${data.length})`)),
-        el('span', { class: 'muted tiny' }, 'Terakhir dibaca dari Saral: ' + fmt(lastRead))),
-        el('p', { class: 'tiny muted' }, 'Dibaca otomatis dari Saral (hanya baca, tidak ada yang berubah di Saral). Balas di Saral, lalu klik "Sudah dibalas".')),
-      ...(rows.length ? rows.map(r => {
-        const c = byId[r.creator_id];
-        const msgs = (r.threads || []).flatMap(t => (t.messages || []).map(m => ({ ...m, subject: t.subject, thread_id: t.thread_id })))
-          .sort((x, y) => (x.date || '').localeCompare(y.date || ''));
-        const last = [...msgs].reverse().find(m => !m.ours);
-        const lastThread = (r.threads || []).at(-1);
-        const conv = el('div', { hidden: '' }, ...msgs.map(m => el('div', { style: `margin:8px 0;padding:8px 10px;border-radius:8px;background:${m.ours ? '#f3f0ff' : '#fff7f9'}` },
-          el('div', { class: 'tiny muted' }, `${m.ours ? 'Kita' : 'Creator'} · ${fmt(m.date)} · ${m.subject || ''}`),
-          el('div', { style: 'white-space:pre-wrap' }, m.text || '(kosong)'))));
-        const done = el('button', { class: 'primary', onclick: async () => {
-          done.disabled = true;
-          const { error } = await db.from('inbox_threads').update({ handled_at: new Date().toISOString() }).eq('id', r.id);
-          if (error) { done.disabled = false; return alert('Gagal: ' + error.message); }
-          r.handled_at = new Date().toISOString(); log('inbox_handled', c?.code || r.email, {}); draw();
-        } }, 'Sudah dibalas');
-        return el('div', { class: 'card' },
-          el('div', { class: 'row', style: 'justify-content:space-between' },
-            el('b', {}, c ? `${c.code} · ${c.name || ''}` : r.email, c ? '' : el('span', { class: 'pill flag', style: 'margin-left:6px' }, 'belum ada di daftar creator')),
-            el('span', { class: 'muted tiny' }, `${lastThread?.stage || ''} · pesan creator ${fmt(r.her_latest)}${r.unread ? ' · belum dibuka' : ''}`)),
-          last ? el('p', { style: 'white-space:pre-wrap' }, (last.text || '').slice(0, 600)) : '',
-          el('div', { class: 'row' },
-            el('button', { onclick: e => { conv.hidden = !conv.hidden; e.target.textContent = conv.hidden ? 'Lihat percakapan' : 'Tutup percakapan'; } }, 'Lihat percakapan'),
-            lastThread ? a('https://app.getsaral.com/dashboard/inbox?threadId=' + encodeURIComponent(lastThread.thread_id), 'Buka di Saral') : '',
-            c ? el('button', { onclick: () => detail(c) }, 'Buka creator / buat email') : '',
-            r.wrote_last && !r.handled_at ? done : el('span', { class: 'pill' }, r.handled_at ? 'sudah dibalas' : 'kita yang terakhir')),
-          conv);
-      }) : [el('div', { class: 'card empty' }, 'Tidak ada creator yang menunggu balasan.')]));
+      el('p', { class: 'pagesub' }, lastRead ? `Inbox Saral terakhir dibaca ${fmt(lastRead)}. Tidak ada yang dikirim dari sini; kirim tetap dari Saral.` : 'Inbox Saral belum pernah dibaca.'),
+      el('div', { class: 'list' },
+        row('ready', groups.ready.length, 'Cek, ubah kalau perlu, salin, lalu kirim dari Saral'),
+        row('reply', groups.reply.length, pending ? 'Claude sedang menyiapkan draftnya' : 'Minta draft, atau tulis dari template'),
+        row('stella', groups.stella.length, 'Stella akan memutuskan di Persetujuan'),
+        row('all', items.length, 'Termasuk yang sudah dibalas')),
+      groups.reply.length && !pending && mode === 'reply' ? el('div', { class: 'row', style: 'margin:-8px 0 18px' }, el('button', { class: 'primary', onclick: e => askClaude(e.target) }, `Minta draft untuk ${groups.reply.length} creator`)) : '',
+      el('div', { class: 'sechead' }, LABEL[mode]),
+      ...(list.length ? list.map(card) : [el('div', { class: 'card empty' }, mode === 'ready' ? 'Tidak ada draft yang menunggu dicek.' : 'Kosong. Tidak ada yang perlu dikerjakan di sini.')]));
   };
   draw();
   return wrap;
