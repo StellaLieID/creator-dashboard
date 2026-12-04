@@ -366,8 +366,13 @@ async function loadCounts() {
   if (!S.brand) return;
   const n = async q => (await q).count || 0;
   const head = t => db.from(t).select('id', { count: 'exact', head: true });
+  let wq = await db.from('inbox_threads').select('her_latest, stage').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null);
+  if (wq.error) wq = await db.from('inbox_threads').select('her_latest').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null);
+  const waitRows = wq.data || [];
+  S.waitRows = waitRows;
+  const oursWait = waitRows.filter(x => isOurs(x.stage));
   const [inbox, review, morning] = await Promise.all([
-    n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)),
+    oursWait.length,
     n(head('drafts').eq('brand_id', S.brand.id).eq('status', 'review')),
     S.me?.role === 'owner' ? n(head('approvals').eq('status', 'pending')) : 0]);
   const [{ data: tg }, { data: ac }] = await Promise.all([
@@ -380,7 +385,7 @@ async function loadCounts() {
     const dayAgo = new Date(Date.now() - 864e5).toISOString();
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     const [late, lastRead, appr, acts] = await Promise.all([
-      n(head('inbox_threads').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null).lt('her_latest', dayAgo)),
+      oursWait.filter(x => x.her_latest && x.her_latest < dayAgo).length,
       db.from('inbox_threads').select('read_at').eq('brand_id', S.brand.id).order('read_at', { ascending: false }).limit(1),
       db.from('approvals').select('id, summary, created_at').eq('brand_id', S.brand.id).eq('status', 'pending').order('created_at').limit(3),
       db.from('activity_log').select('action, at, actor').eq('brand_id', S.brand.id).gte('at', midnight.toISOString()).order('at', { ascending: false }).limit(200)]);
@@ -595,7 +600,8 @@ async function audit() {
   const [team, acts, waiting, drafts, content, ship, retry, lastTrack, run, lastRead] = await Promise.all([
     db.from('team_members').select('user_id, display_name, email, role'),
     db.from('activity_log').select('actor, action, at').eq('brand_id', S.brand.id).gte('at', weekAgo).order('at', { ascending: false }).limit(2000),
-    db.from('inbox_threads').select('her_latest').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null),
+    db.from('inbox_threads').select('her_latest, stage').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null)
+      .then(r => r.error ? db.from('inbox_threads').select('her_latest').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null) : r),
     db.from('drafts').select('status, reviewed_at').eq('brand_id', S.brand.id).gte('reviewed_at', weekAgo),
     db.from('content_checks').select('creator_id, kind, tagged').eq('brand_id', S.brand.id).gte('posted_at', ws),
     head('orders').eq('brand_id', S.brand.id).not('track_issue', 'is', null).is('track_resolved_at', null),
@@ -611,7 +617,17 @@ async function audit() {
   const adminTab = k => S.ownerView === 'full' ? k : null;
 
   // replies
-  const w = waiting.data || [];
+  const wAll = waiting.data || [];
+  const w = wAll.filter(x => isOurs(x.stage));
+  const byStage = {};
+  for (const x of wAll) { const k = x.stage || 'Tanpa stage'; const v = (byStage[k] ||= { n: 0, late: 0, oldest: null }); v.n++;
+    if (x.her_latest && x.her_latest < dayAgo) v.late++; if (x.her_latest && (!v.oldest || x.her_latest < v.oldest)) v.oldest = x.her_latest; }
+  const order = st => { const i = SARAL_STAGES.findIndex(t => t.toLowerCase() === st.toLowerCase()); return i < 0 ? 99 : i; };
+  const stageTable = Object.keys(byStage).length ? el('table', {}, el('thead', {}, el('tr', {}, ...['Stage', 'Dikerjakan', 'Menunggu', 'Lebih 24 jam', 'Paling lama'].map((h, i) => el('th', { class: i > 1 && i < 4 ? 'num' : '' }, h)))),
+    el('tbody', {}, ...Object.keys(byStage).sort((a, b) => order(a) - order(b)).map(k => { const v = byStage[k];
+      return el('tr', {}, el('td', {}, k), el('td', {}, isOurs(k === 'Tanpa stage' ? null : k) ? 'Tim kita' : 'Tim lain'), el('td', { class: 'num' }, String(v.n)),
+        el('td', { class: 'num', style: v.late ? 'color:var(--red)' : '' }, String(v.late)), el('td', {}, v.oldest ? hrs(v.oldest) + ' jam' : '—')); })))
+    : el('p', { class: 'muted', style: 'margin:0' }, 'Tidak ada creator yang menunggu balasan.');
   const late = w.filter(x => x.her_latest && x.her_latest < dayAgo).length;
   const oldest = w.map(x => x.her_latest).filter(Boolean).sort()[0];
   const ds = drafts.data || [];
@@ -653,6 +669,9 @@ async function audit() {
       row(adminTab('inbox'), late, 'Menunggu lebih dari 24 jam', 'Standar: setiap creator dibalas dalam 24 jam', true),
       row(adminTab('inbox'), w.length, 'Masih di antrian', oldest ? `Paling lama menunggu ${hrs(oldest)} jam` : 'Antrian kosong'),
       row(null, dn('sent'), 'Draft terkirim', `${dn('skipped')} dibuang, ${dn('needs_stella')} ditanyakan ke kamu`)),
+    ourStages().length ? el('p', { class: 'tiny muted', style: 'margin:-10px 4px 12px' }, 'Angka di atas hanya stage tim kita: ' + (S.brand.settings.our_stages || []).join(', ') + '. Atur di Klien & brand.') : '',
+    el('div', { class: 'sechead' }, 'Menunggu balasan per stage'),
+    el('div', { class: 'card', style: 'overflow-x:auto' }, stageTable),
     el('div', { class: 'sechead' }, 'Per admin'),
     el('div', { class: 'card', style: 'overflow-x:auto' }, table),
     el('div', { class: 'sechead' }, 'Konten creator'),
@@ -962,6 +981,11 @@ async function refreshBrands(keepSlug) {
   sel.replaceChildren(...Object.keys(groups).sort().map(g => el('optgroup', { label: g }, ...groups[g].map(b => el('option', { value: b.slug }, b.name)))));
   if (S.brand) sel.value = S.brand.slug;
 }
+// ---------- stages: which ones our team handles (per brand, Pengaturan) ----------
+const SARAL_STAGES = ['Prospects', 'Reached Out', 'In Conversation', 'Onboarded', 'Posted', 'Invited', 'Active Affiliate', 'Rejected'];
+const ourStages = () => (S.brand?.settings?.our_stages || []).map(x => x.toLowerCase());
+const stageOf = r => r?.stage || (r?.threads || []).at(-1)?.stage || null;
+const isOurs = st => { const o = ourStages(); return !o.length || !st || o.includes(st.toLowerCase()); };
 const BRAND_FIELDS = [['industry', 'Kategori industri (mis. Kosmetik, Wellness)'], ['market', 'Negara pasar (mis. Afrika Selatan)'], ['portfolio_alias', 'Nama samaran untuk portofolio'],['sender_name', 'Nama pengirim email (mis. Gigi)'], ['sign_off', 'Penutup email (mis. Best,\\nGigi)'], ['sender_domain', 'Domain email pengirim'],
   ['ideas_link', 'Link halaman ide konten'], ['ig_tag', 'Akun IG brand untuk di-tag'], ['affiliate_login', 'Link login affiliate'], ['gift_value', 'Nilai paket gifting (mis. R500–800)']];
 
@@ -979,11 +1003,17 @@ async function clientsPage() {
     const cur = el('input', { value: b?.currency || 'USD', placeholder: 'USD / ZAR / IDR' });
     const target = el('input', { type: 'number', value: b?.target_usd_monthly ?? '', placeholder: 'mis. 5000' });
     const inputs = Object.fromEntries(BRAND_FIELDS.map(([k]) => [k, el('input', { value: (b?.settings || {})[k] || '' })]));
+    const have = (b?.settings?.our_stages || []).map(x => x.toLowerCase());
+    const stageBoxes = SARAL_STAGES.map(t => { const x = el('input', { type: 'checkbox' }); x.checked = have.includes(t.toLowerCase()); return [t, x]; });
+    const stagePick = el('div', {}, el('div', { class: 'tiny muted', style: 'margin:10px 0 6px' }, 'Stage yang dikerjakan tim kita (sisanya tim lain, mis. Khrisna). Kosong = semua stage tim kita.'),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:10px' }, ...stageBoxes.map(([t, x]) => el('label', { class: 'tiny', style: 'display:flex;gap:6px;align-items:center' }, x, t))));
     const msg = el('span', { class: 'tiny muted' });
     const save = el('button', { class: 'primary', onclick: async () => {
       if (!name.value.trim()) return msg.textContent = 'Nama brand wajib diisi.';
       const settings = { ...(b?.settings || {}) };
       for (const [k] of BRAND_FIELDS) { const v = inputs[k].value.trim(); if (v) settings[k] = v.replace(/\\n/g, '\n'); else delete settings[k]; }
+      const picked = stageBoxes.filter(([, x]) => x.checked).map(([t]) => t);
+      if (picked.length) settings.our_stages = picked; else delete settings.our_stages;
       const row = { name: name.value.trim(), currency: cur.value.trim().toUpperCase() || 'USD', settings, target_usd_monthly: target.value ? Number(target.value) : null };
       save.disabled = true;
       const { error } = b ? await db.from('brands').update(row).eq('id', b.id)
@@ -993,7 +1023,7 @@ async function clientsPage() {
       log(b ? 'edit_brand' : 'add_brand', row.name, {}); await refreshBrands(); render();
     } }, b ? 'Simpan brand' : 'Tambah brand');
     return el('div', {}, el('div', { class: 'fields' }, field('Nama brand', name), field('Mata uang', cur), field('Target revenue affiliate / bulan (USD)', target),
-      ...BRAND_FIELDS.map(([k, l]) => field(l, inputs[k]))), el('div', { class: 'row' }, save, msg));
+      ...BRAND_FIELDS.map(([k, l]) => field(l, inputs[k]))), stagePick, el('div', { class: 'row' }, save, msg));
   };
   for (const c of clients || []) {
     const bs = (brands || []).filter(b => b.client_id === c.id);
@@ -1329,14 +1359,18 @@ async function portfolio() {
 // ---------- reply queue: Saral inbox + suggested drafts in one place ----------
 async function inbox() {
   const [{ data: rows, error }, { data: drafts }, { data: jobs }] = await Promise.all([
-    db.from('inbox_threads').select('id, email, creator_id, wrote_last, her_latest, unread, threads, read_at, handled_at').eq('brand_id', S.brand.id).order('her_latest', { ascending: false }),
+    db.from('inbox_threads').select('*').eq('brand_id', S.brand.id).order('her_latest', { ascending: false }),
     db.from('drafts').select('id, creator_id, subject, body, edited_body, status, source, template_code, flag_reason, created_at').eq('brand_id', S.brand.id).in('status', ['review', 'needs_stella']).order('created_at', { ascending: false }),
     db.from('jobs').select('id, status, created_at').eq('brand_id', S.brand.id).eq('kind', 'write_drafts').in('status', ['queued', 'running']).limit(1)]);
   if (error) return el('div', { class: 'msg err' }, 'Antrian tidak bisa dimuat: ' + error.message);
   const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
   const draftOf = {}; for (const d of drafts || []) draftOf[d.creator_id] ||= d;
-  const items = (rows || []).map(r => ({ r, c: byId[r.creator_id], d: draftOf[r.creator_id] }));
-  for (const d of drafts || []) if (!items.some(i => (i.r?.creator_id ?? i.d?.creator_id) === d.creator_id)) items.push({ r: null, c: byId[d.creator_id], d });
+  const allItems = (rows || []).map(r => ({ r, c: byId[r.creator_id], d: draftOf[r.creator_id] }));
+  for (const d of drafts || []) if (!allItems.some(i => (i.r?.creator_id ?? i.d?.creator_id) === d.creator_id)) allItems.push({ r: null, c: byId[d.creator_id], d });
+  const stageItem = i => stageOf(i.r) || i.c?.saral_stage || null;
+  let team = ourStages().length ? (S.inboxTeam || 'ours') : 'all';
+  const ofTeam = t => allItems.filter(i => t === 'all' || (t === 'ours') === isOurs(stageItem(i)));
+  const items = ofTeam(team);
   const needsReply = i => i.r && i.r.wrote_last && !i.r.handled_at;
   const groups = {
     reply: items.filter(i => needsReply(i) && !i.d),
@@ -1410,7 +1444,13 @@ async function inbox() {
     const list = mode === 'all' ? items : groups[mode];
     const row = (k, n, sub) => el('button', { class: 'li' + (mode === k ? ' cur' : ''), onclick: () => { mode = k; draw(); } },
       el('span', { class: 'big', style: n ? '' : 'color:var(--mute2)' }, String(n)), el('span', { class: 'txt' }, LABEL[k], el('small', {}, sub)), el('span', { class: 'chev' }, '›'));
+    const waitN = t => ofTeam(t).filter(i => needsReply(i) || (i.d && i.d.status === 'review')).length;
+    const teamSeg = ourStages().length ? el('div', { class: 'seg', style: 'margin-bottom:14px' }, ...[['ours', 'Tim kita'], ['others', 'Tim lain'], ['all', 'Semua stage']].map(([k, l]) =>
+      el('button', { class: team === k ? 'on' : '', onclick: () => { S.inboxTeam = k; render(); } }, `${l} (${waitN(k)})`))) : '';
+    const perStage = {}; for (const i of items) if (needsReply(i) || (i.d && i.d.status === 'review')) { const st = stageItem(i) || 'Tanpa stage'; perStage[st] = (perStage[st] || 0) + 1; }
     wrap.replaceChildren(
+      teamSeg,
+      Object.keys(perStage).length ? el('p', { class: 'tiny muted', style: 'margin:-6px 0 12px' }, 'Perlu dikerjakan per stage: ' + Object.entries(perStage).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')) : '',
       el('p', { class: 'pagesub' }, lastRead ? `Inbox Saral terakhir dibaca ${fmt(lastRead)}. Tidak ada yang dikirim dari sini; kirim tetap dari Saral.` : 'Inbox Saral belum pernah dibaca.'),
       el('div', { class: 'list' },
         row('ready', groups.ready.length, 'Cek, ubah kalau perlu, salin, lalu kirim dari Saral'),
