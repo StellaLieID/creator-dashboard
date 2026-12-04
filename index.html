@@ -193,7 +193,8 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-const S = { me: null, brands: [], brand: null, tab: 'today', counts: {}, showSettings: false, stage: null, q: '', creators: [], content: {} };
+let OWNER_VIEW = 'audit'; try { OWNER_VIEW = localStorage.getItem('ownerView') || 'audit'; } catch (e) {}
+const S = { me: null, brands: [], brand: null, tab: 'today', counts: {}, showSettings: false, ownerView: OWNER_VIEW, stage: null, q: '', creators: [], content: {} };
 const safeUrl = u => typeof u === 'string' && /^https:\/\//.test(u) ? u : null;
 const a = (u, t) => safeUrl(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, t) : (t || '—');
 
@@ -275,6 +276,9 @@ const ICON = {
   paid: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/>',
   portfolio: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5h6v2"/>',
   morning: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/>',
+  audit: '<path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13l2 2 4-4"/>',
+  adminToday: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  shipping: '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   rules: '<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   products: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   templates: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 7l9 6 9-6"/>',
@@ -285,28 +289,40 @@ const ICON = {
 const icon = k => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ''}</svg>`; return t.content.firstChild; };
 function tabs() {
   const owner = S.me?.role === 'owner';
-  const g = [
-    ['', [['today', owner ? 'Overview' : 'Tugas hari ini'], ['inbox', 'Antrian balasan'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek']]],
-    ['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]],
-  ];
+  const work = [['inbox', 'Antrian balasan'], ['names', 'Nama perlu dicek'], ['shipping', 'Cek kurir']];
+  const g = owner
+    ? [['', [['today', 'Overview'], ['audit', 'Audit kerja'], ['pipeline', 'Creator']]],
+       ...(S.ownerView === 'full' ? [['Kerja admin', [['adminToday', 'Tugas admin'], ...work]]] : [])]
+    : [['', [['today', 'Tugas hari ini'], ['inbox', 'Antrian balasan'], ['pipeline', 'Creator'], ['names', 'Nama perlu dicek'], ['shipping', 'Cek kurir']]]];
+  g.push(['Laporan', [['content', 'Konten mingguan'], ['paid', 'Kandidat paid deal']]]);
   if (owner) g.push(['Keputusan Stella', [['morning', 'Persetujuan']]]);
   if (owner && S.showSettings) g.push([`Pengaturan ${S.brand?.name || ''}`, [['targets', 'Target'], ['rules', 'Aturan program'], ['products', 'Produk'], ['templates', 'Template email']]]);
   if (owner && ['clients', 'portfolio'].includes(S.tab)) g.push(['Semua klien', [['clients', 'Klien & brand'], ['portfolio', 'Portofolio']]]);
   return g;
+}
+const ADMIN_TABS = ['adminToday', 'inbox', 'names', 'shipping'];
+function setOwnerView(v) {
+  S.ownerView = v; try { localStorage.setItem('ownerView', v); } catch (e) {}
+  if (v === 'audit' && ADMIN_TABS.includes(S.tab)) go('today'); else renderTabs();
 }
 const TITLES = () => Object.fromEntries(tabs().flatMap(([, items]) => items));
 function go(k) { S.tab = k; $('side').classList.remove('open'); renderTabs(); render(); window.scrollTo(0, 0); }
 function renderTabs() {
   const c = S.counts || {};
   const badge = k => c[k] ? el('span', { class: 'badge' }, String(c[k])) : '';
-  $('tabs').replaceChildren(...tabs().map(([title, items]) => el('div', { class: 'navgroup' },
+  const toggle = S.me?.role === 'owner' ? [el('div', { class: 'navgroup' }, el('div', { class: 'navlabel' }, 'Tampilan'),
+    el('div', { class: 'seg', style: 'margin:0 8px;display:flex;flex-wrap:nowrap' }, ...[['audit', 'Audit'], ['full', 'Audit + admin']].map(([v, l]) =>
+      el('button', { style: 'flex:1;padding:6px 8px', class: S.ownerView === v ? 'on' : '', 'aria-pressed': String(S.ownerView === v), onclick: () => setOwnerView(v) }, l))))] : [];
+  $('tabs').replaceChildren(...toggle, ...tabs().map(([title, items]) => el('div', { class: 'navgroup' },
     title ? el('div', { class: 'navlabel' }, title) : '',
     ...items.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))))),
     ...(S.me?.role === 'owner' ? [el('div', { class: 'navgroup' }, el('button', {
       onclick: () => { S.showSettings = !S.showSettings; if (!S.showSettings && ['targets', 'rules', 'products', 'templates'].includes(S.tab)) go('today'); else renderTabs(); } },
       icon('gear'), S.showSettings ? 'Tutup pengaturan' : 'Pengaturan'))] : []));
   renderWs();
-  const tb = [['today', S.me?.role === 'owner' ? 'Overview' : 'Tugas'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']];
+  const tb = S.me?.role !== 'owner' ? [['today', 'Tugas'], ['inbox', 'Balasan'], ['pipeline', 'Creator'], ['content', 'Laporan']]
+    : S.ownerView === 'full' ? [['today', 'Overview'], ['audit', 'Audit'], ['adminToday', 'Admin'], ['inbox', 'Balasan']]
+    : [['today', 'Overview'], ['audit', 'Audit'], ['pipeline', 'Creator'], ['content', 'Laporan']];
   $('tabbar').replaceChildren(...tb.map(([k, l]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, icon(k), l, badge(k))),
     el('button', { class: tb.some(([k]) => k === S.tab) ? '' : 'on', onclick: () => $('side').classList.toggle('open') }, icon('more'), 'Lainnya'));
 }
@@ -358,7 +374,8 @@ async function loadCounts() {
     db.from('kpi_targets').select('metric, period, period_start, target').eq('brand_id', S.brand.id).order('period_start'),
     db.from('kpi_actuals').select('metric, period, period_start, actual').eq('brand_id', S.brand.id).order('period_start')]);
   S.kpi = { targets: tg || [], actuals: ac || [] };
-  S.counts = { inbox: inbox + review, waiting: inbox, ready: review, morning, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
+  const shipping = await n(head('orders').eq('brand_id', S.brand.id).not('track_issue', 'is', null).is('track_resolved_at', null));
+  S.counts = { inbox: inbox + review, waiting: inbox, ready: review, morning, shipping, names: S.creators.filter(c => c.needs_name_fix || !c.first_name).length };
   if (S.me?.role === 'owner') {
     const dayAgo = new Date(Date.now() - 864e5).toISOString();
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
@@ -369,11 +386,13 @@ async function loadCounts() {
       db.from('activity_log').select('action, at, actor').eq('brand_id', S.brand.id).gte('at', midnight.toISOString()).order('at', { ascending: false }).limit(200)]);
     const { data: { user } } = await db.auth.getUser();
     const team = (acts.data || []).filter(x => x.actor !== user.id);
-    Object.assign(S.counts, { late, lastRead: lastRead.data?.[0]?.read_at, approvals: appr.data || [],
+    const { data: run } = await db.from('ig_runs').select('ran_at, checked, flags, session_lost').eq('brand_id', S.brand.id).order('ran_at', { ascending: false }).limit(1);
+    Object.assign(S.counts, { igRun: run?.[0], late, lastRead: lastRead.data?.[0]?.read_at, approvals: appr.data || [],
       teamToday: team.length, sentToday: team.filter(x => ['draft_sent', 'inbox_handled'].includes(x.action)).length, teamLast: team[0]?.at });
   }
   renderTabs();
   if (S.tab === 'today') $('view').replaceChildren(today());
+  if (S.tab === 'adminToday') $('view').replaceChildren(today(true));
 }
 
 // ---------- today (home) ----------
@@ -465,24 +484,26 @@ function kpiBlock() {
   return el('div', {}, el('div', { class: 'sechead' }, 'Target ' + S.brand.name), tiles, box);
 }
 
-function today() {
+function today(asAdmin = false) {
   const c = S.counts || {};
-  const owner = S.me?.role === 'owner';
+  const owner = S.me?.role === 'owner' && !asAdmin;
   const fmt = t => t ? new Date(t).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'belum pernah';
   const row = (k, num, text, sub, tone) => el('button', { class: 'li', onclick: () => k && go(k) },
     el('span', { class: 'big', style: tone === 'bad' && num ? 'color:var(--red)' : num ? '' : 'color:var(--mute2)' }, String(num)),
     el('span', { class: 'txt' }, text, el('small', {}, sub)), k ? el('span', { class: 'chev' }, '›') : '');
   const date = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
   if (!owner) {
-    const total = (c.inbox || 0) + (c.names || 0);
+    const total = (c.inbox || 0) + (c.names || 0) + (c.shipping || 0);
     return el('div', {},
-      el('h1', { class: 'pagetitle' }, 'Tugas hari ini'),
+      el('h1', { class: 'pagetitle' }, asAdmin ? 'Tugas admin' : 'Tugas hari ini'),
+      asAdmin ? el('p', { class: 'msg', style: 'background:var(--amberbg);color:#8A4B00' }, 'Kamu melihat layar admin. Semua yang kamu kerjakan di sini tercatat atas namamu.') : '',
       el('p', { class: 'pagesub' }, `${S.brand.name}, ${date}. ${total ? `Ada ${total} tugas.` : 'Semua tugas beres.'}`),
       kpiBlock(),
       el('div', { class: 'list' },
         row('inbox', c.waiting || 0, 'Creator menunggu balasan', 'Minta draft atau tulis dari template, lalu kirim dari Saral'),
         row('inbox', c.ready || 0, 'Draft siap dicek', 'Cek, salin, kirim dari Saral, lalu klik Sudah dikirim'),
-        row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Isi nama depan yang benar sekali saja')),
+        row('names', c.names || 0, 'Nama sapaan perlu dicek', 'Isi nama depan yang benar sekali saja'),
+        row('shipping', c.shipping || 0, 'Kiriman bermasalah', 'Tidak sampai, atau tidak bisa dicek otomatis 3x', 'bad')),
       el('div', { class: 'sechead' }, 'Data ' + S.brand.name),
       el('div', { class: 'list' },
         row('pipeline', S.creators.length, 'Creator', 'Cari creator, lihat konten dan ordernya'),
@@ -504,12 +525,151 @@ function today() {
       row('inbox', c.late || 0, 'Terlambat dibalas', 'Creator menunggu lebih dari 24 jam', 'bad'),
       row('inbox', c.waiting || 0, 'Masih di antrian balasan', `${c.ready || 0} draft siap dicek`),
       row(null, c.sentToday || 0, 'Balasan terkirim hari ini', c.teamToday ? `${c.teamToday} aksi admin hari ini, terakhir ${fmt(c.teamLast)}` : 'Belum ada aktivitas admin hari ini'),
-      row('names', c.names || 0, 'Nama sapaan belum dicek', 'Bisa dikerjakan admin kapan saja')),
+      row('names', c.names || 0, 'Nama sapaan belum dicek', 'Bisa dikerjakan admin kapan saja'),
+      row(S.ownerView === 'full' ? 'shipping' : 'audit', c.shipping || 0, 'Kiriman bermasalah belum ditangani', 'Ada di Cek kurir admin', 'bad')),
     el('div', { class: 'sechead' }, 'Sistem'),
     el('div', { class: 'list' },
       el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Inbox Saral terakhir dibaca',
-        el('small', { style: stale ? 'color:var(--red)' : '' }, fmt(c.lastRead) + (stale ? '. Lebih dari 6 jam: nyalakan runner di laptop, lalu jalankan Baca inbox Saral.' : ''))))),
+        el('small', { style: stale ? 'color:var(--red)' : '' }, fmt(c.lastRead) + (stale ? '. Lebih dari 6 jam: nyalakan runner di laptop, lalu jalankan Baca inbox Saral.' : '')))),
+      igStatus(c.igRun)),
   );
+}
+
+// ---------- story checker status (owner) ----------
+function igStatus(run) {
+  const fmt = t => new Date(t).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const old = !run || Date.now() - new Date(run.ran_at) > 30 * 3600e3;
+  const sub = !run ? 'Belum pernah jalan. Jadwal: setiap hari 17:15 dan 19:45, runner harus menyala.'
+    : run.session_lost ? 'Login Instagram habis: jalankan workflow Login Instagram lagi.'
+    : `${fmt(run.ran_at)}: ${run.checked} creator dicek, ${(run.flags || []).length} perlu dicek manual` + (old ? '. Lebih dari 30 jam: story bisa terlewat, nyalakan runner jam 17:00–20:00.' : '');
+  return el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Cek story Instagram terakhir',
+    el('small', { style: old || run?.session_lost ? 'color:var(--red)' : '' }, sub)));
+}
+
+// ---------- shipping problems (admin work; owner in full view) ----------
+async function shipping() {
+  const cols = 'id, creator_id, products, status, tracking_link, delivery_date, track_issue, track_issue_at, track_tries, track_error, track_resolved_at, track_note';
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const [{ data: open, error }, { data: retry }, { data: done }] = await Promise.all([
+    db.from('orders').select(cols).eq('brand_id', S.brand.id).not('track_issue', 'is', null).is('track_resolved_at', null).order('track_issue_at'),
+    db.from('orders').select(cols).eq('brand_id', S.brand.id).gt('track_tries', 0).is('track_issue', null).is('track_resolved_at', null),
+    db.from('orders').select(cols).eq('brand_id', S.brand.id).gte('track_resolved_at', since).order('track_resolved_at', { ascending: false })]);
+  if (error) return el('div', { class: 'msg err' }, 'Gagal memuat: ' + error.message + '. Sudah jalankan 013_shipping_issues.sql?');
+  const byId = Object.fromEntries(S.creators.map(c => [c.id, c]));
+  const fmt = t => t ? new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const card = (o, act) => {
+    const c = byId[o.creator_id] || {};
+    return el('div', { class: 'card' },
+      el('div', { class: 'row', style: 'justify-content:space-between' },
+        el('div', {}, el('b', {}, c.name || 'Creator tidak dikenal', ' '), el('span', { class: 'muted tiny' }, c.code || '')),
+        el('span', { class: 'muted tiny' }, o.status || 'status belum ada')),
+      o.products ? el('p', { class: 'tiny muted', style: 'margin:6px 0' }, o.products) : '',
+      act ? el('div', { class: 'msg', style: 'background:var(--amberbg);color:#8A4B00;margin:8px 0' }, o.track_issue, o.track_issue_at ? el('span', { class: 'tiny' }, ' · sejak ' + fmt(o.track_issue_at)) : '')
+        : o.track_resolved_at ? el('p', { class: 'tiny' }, 'Ditangani ' + fmt(o.track_resolved_at) + (o.track_note ? ': ' + o.track_note : ''))
+        : el('p', { class: 'tiny muted' }, `Gagal dicek ${o.track_tries}x dari 3: ${o.track_error || ''}. Dicek ulang otomatis besok 17:00.`),
+      el('div', { class: 'row' },
+        o.tracking_link ? el('a', { href: o.tracking_link, target: '_blank', rel: 'noopener' }, el('button', {}, 'Buka halaman lacak')) : '',
+        c.saral_profile_url ? el('a', { href: c.saral_profile_url, target: '_blank', rel: 'noopener' }, el('button', {}, 'Profil Saral')) : '',
+        act ? el('button', { class: 'primary', onclick: async e => {
+          const note = prompt('Apa yang sudah dilakukan? Contoh: produk dikirim ulang, alamat dikoreksi, creator sudah konfirmasi terima.');
+          if (note == null) return;
+          e.target.disabled = true;
+          const { error } = await db.rpc('resolve_track_issue', { p_order: o.id, p_note: note });
+          if (error) { e.target.disabled = false; return alert('Tidak tersimpan: ' + error.message); }
+          render();
+        } }, 'Sudah ditangani') : ''));
+  };
+  return el('div', {},
+    el('p', { class: 'pagesub' }, 'Status kurir dicek otomatis setiap hari 17:00. Order yang gagal dicek diulang 2x lagi; masih gagal, atau kurir bilang tidak terkirim, muncul di sini.'),
+    el('div', { class: 'sechead' }, `Perlu ditangani (${open.length})`),
+    ...(open.length ? open.map(o => card(o, true)) : [el('div', { class: 'card empty' }, 'Tidak ada kiriman bermasalah.')]),
+    ...(retry?.length ? [el('div', { class: 'sechead' }, `Sedang dicek ulang (${retry.length})`), ...retry.map(o => card(o, false))] : []),
+    ...(done?.length ? [el('div', { class: 'sechead' }, 'Sudah ditangani, 14 hari terakhir'), ...done.map(o => card(o, false))] : []));
+}
+
+// ---------- audit of the admins' work, per brand (owner) ----------
+async function audit() {
+  const DAY = 864e5, weekAgo = new Date(Date.now() - 7 * DAY).toISOString(), dayAgo = new Date(Date.now() - DAY).toISOString();
+  const ws = weekStart().toISOString();
+  const head = t => db.from(t).select('id', { count: 'exact', head: true });
+  const [team, acts, waiting, drafts, content, ship, retry, lastTrack, run, lastRead] = await Promise.all([
+    db.from('team_members').select('user_id, display_name, email, role'),
+    db.from('activity_log').select('actor, action, at').eq('brand_id', S.brand.id).gte('at', weekAgo).order('at', { ascending: false }).limit(2000),
+    db.from('inbox_threads').select('her_latest').eq('brand_id', S.brand.id).eq('wrote_last', true).is('handled_at', null),
+    db.from('drafts').select('status, reviewed_at').eq('brand_id', S.brand.id).gte('reviewed_at', weekAgo),
+    db.from('content_checks').select('creator_id, kind, tagged').eq('brand_id', S.brand.id).gte('posted_at', ws),
+    head('orders').eq('brand_id', S.brand.id).not('track_issue', 'is', null).is('track_resolved_at', null),
+    head('orders').eq('brand_id', S.brand.id).gt('track_tries', 0).is('track_issue', null).is('track_resolved_at', null),
+    db.from('orders').select('last_checked_at').eq('brand_id', S.brand.id).not('last_checked_at', 'is', null).order('last_checked_at', { ascending: false }).limit(1),
+    db.from('ig_runs').select('ran_at, checked, flags, session_lost').eq('brand_id', S.brand.id).order('ran_at', { ascending: false }).limit(1),
+    db.from('inbox_threads').select('read_at').eq('brand_id', S.brand.id).order('read_at', { ascending: false }).limit(1)]);
+  const fmt = t => t ? new Date(t).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'belum pernah';
+  const hrs = t => Math.round((Date.now() - new Date(t)) / 3600e3);
+  const row = (k, num, text, sub, bad) => el(k ? 'button' : 'div', { class: 'li', style: k ? '' : 'cursor:default', onclick: k ? () => go(k) : null },
+    el('span', { class: 'big', style: bad && num ? 'color:var(--red)' : num ? '' : 'color:var(--mute2)' }, String(num)),
+    el('span', { class: 'txt' }, text, el('small', {}, sub)), k ? el('span', { class: 'chev' }, '›') : '');
+  const adminTab = k => S.ownerView === 'full' ? k : null;
+
+  // replies
+  const w = waiting.data || [];
+  const late = w.filter(x => x.her_latest && x.her_latest < dayAgo).length;
+  const oldest = w.map(x => x.her_latest).filter(Boolean).sort()[0];
+  const ds = drafts.data || [];
+  const dn = st => ds.filter(d => d.status === st).length;
+
+  // per admin, last 7 days
+  const names = Object.fromEntries((team.data || []).map(m => [m.user_id, (m.display_name || m.email) + (m.role === 'owner' ? ' (kamu)' : '')]));
+  const per = {};
+  for (const a of acts.data || []) {
+    const p = (per[a.actor] ||= { all: 0, sent: 0, skipped: 0, stella: 0, names: 0, ship: 0, last: a.at });
+    p.all++;
+    if (a.action === 'draft_sent' || a.action === 'inbox_handled') p.sent++;
+    else if (a.action === 'draft_skipped') p.skipped++;
+    else if (a.action === 'draft_needs_stella') p.stella++;
+    else if (a.action === 'fix_name') p.names++;
+    else if (a.action === 'shipping_resolved') p.ship++;
+  }
+  const admins = (team.data || []).filter(m => m.role === 'admin').map(m => m.user_id);
+  const ids = [...new Set([...admins, ...Object.keys(per)])];
+  const table = ids.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['Admin', 'Balas', 'Draft dibuang', 'Tanya Stella', 'Nama dicek', 'Kurir', 'Terakhir aktif'].map((h, i) => el('th', { class: i && i < 6 ? 'num' : '' }, h)))),
+    el('tbody', {}, ...ids.map(id => { const p = per[id] || { sent: 0, skipped: 0, stella: 0, names: 0, ship: 0 };
+      return el('tr', {}, el('td', {}, names[id] || 'Tidak dikenal'), ...[p.sent, p.skipped, p.stella, p.names, p.ship].map(v => el('td', { class: 'num' }, String(v))),
+        el('td', { style: !p.last || hrs(p.last) > 48 ? 'color:var(--red)' : '' }, p.last ? fmt(p.last) : 'tidak aktif 7 hari')); })))
+    : el('p', { class: 'muted' }, 'Belum ada admin untuk brand ini.');
+
+  // content this week + delivered without content
+  const cc = content.data || [];
+  const storiesWk = cc.filter(x => x.kind === 'story' && x.tagged).length;
+  const postersWk = new Set(cc.filter(x => x.kind !== 'reshare').map(x => x.creator_id)).size;
+  const cutoff = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+  const silent = S.creators.filter(c => c.delivered_at && c.delivered_at <= cutoff && !Object.values(S.content[c.id] || {}).some(Boolean));
+
+  const r = run.data?.[0];
+  const trackT = lastTrack.data?.[0]?.last_checked_at;
+  return el('div', {},
+    el('p', { class: 'pagesub' }, `${S.brand.name}: apakah kerja admin sudah sesuai standar. 7 hari terakhir, kecuali disebut lain.`),
+    el('div', { class: 'sechead' }, 'Balasan ke creator'),
+    el('div', { class: 'list' },
+      row(adminTab('inbox'), late, 'Menunggu lebih dari 24 jam', 'Standar: setiap creator dibalas dalam 24 jam', true),
+      row(adminTab('inbox'), w.length, 'Masih di antrian', oldest ? `Paling lama menunggu ${hrs(oldest)} jam` : 'Antrian kosong'),
+      row(null, dn('sent'), 'Draft terkirim', `${dn('skipped')} dibuang, ${dn('needs_stella')} ditanyakan ke kamu`)),
+    el('div', { class: 'sechead' }, 'Per admin'),
+    el('div', { class: 'card', style: 'overflow-x:auto' }, table),
+    el('div', { class: 'sechead' }, 'Konten creator'),
+    el('div', { class: 'list' },
+      row('content', storiesWk, 'Story bertag minggu ini', `${postersWk} creator posting sejak Jumat`),
+      row('pipeline', silent.length, 'Sudah terima produk 7+ hari, belum ada konten', 'Perlu di-follow up admin', true)),
+    silent.length ? el('p', { class: 'tiny muted', style: 'margin:-10px 4px 18px' }, silent.slice(0, 12).map(c => `${c.code} ${c.name || ''}`.trim()).join(', ') + (silent.length > 12 ? `, dan ${silent.length - 12} lagi` : '')) : '',
+    el('div', { class: 'sechead' }, 'Kiriman'),
+    el('div', { class: 'list' },
+      row(adminTab('shipping'), ship.count || 0, 'Kiriman bermasalah belum ditangani', 'Tidak sampai, atau gagal dicek otomatis 3x', true),
+      row(null, retry.count || 0, 'Sedang dicek ulang otomatis', 'Belum perlu tindakan')),
+    el('div', { class: 'sechead' }, 'Sistem'),
+    el('div', { class: 'list' },
+      el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Inbox Saral terakhir dibaca', el('small', {}, fmt(lastRead.data?.[0]?.read_at)))),
+      el('div', { class: 'li', style: 'cursor:default' }, el('span', { class: 'txt' }, 'Status kurir terakhir dicek', el('small', {}, fmt(trackT)))),
+      igStatus(r)),
+    S.ownerView === 'audit' ? el('p', { class: 'tiny muted' }, 'Mau mengerjakan antrian admin sendiri? Pilih Audit + admin di bagian Tampilan.') : '');
 }
 
 async function load() {
@@ -542,8 +702,11 @@ function render() {
   const v0 = $('view');
   const title = S.tab === 'today' ? null : (TITLES()[S.tab] || '') + (['pipeline', 'content', 'paid', 'inbox', 'review', 'names'].includes(S.tab) && S.brand ? '' : '');
   const v = { replaceChildren: (...n) => v0.replaceChildren(...(title ? [el('h1', { class: 'pagetitle' }, title)] : []), ...n) };
-  if (['today', 'inbox', 'names', 'morning'].includes(S.tab) && S.creators.length) loadCounts();
+  if (['today', 'adminToday', 'inbox', 'names', 'morning', 'shipping'].includes(S.tab) && S.creators.length) loadCounts();
   if (S.tab === 'today') return v0.replaceChildren(today());
+  if (S.tab === 'adminToday') return v0.replaceChildren(today(true));
+  if (S.tab === 'audit') return audit().then(n => v.replaceChildren(n));
+  if (S.tab === 'shipping') return shipping().then(n => v.replaceChildren(n));
   if (S.tab === 'pipeline') return v.replaceChildren(pipeline());
   if (S.tab === 'names') return v.replaceChildren(names());
   if (S.tab === 'review') return review().then(n => v.replaceChildren(n));
